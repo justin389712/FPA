@@ -1335,6 +1335,17 @@
   function getCloudApiUrl() {
     if (RUNTIME_CLOUD_API_URL) return RUNTIME_CLOUD_API_URL;
     try {
+      if (typeof window !== 'undefined' && window.location && window.location.search) {
+        const qp = new URLSearchParams(window.location.search).get('api');
+        if (qp && /^https?:\/\//i.test(qp.trim())) {
+          const norm = normalizeApiBase(qp.trim());
+          RUNTIME_CLOUD_API_URL = norm;
+          try { if (typeof localStorage !== 'undefined' && localStorage) localStorage.setItem(CLOUD_API_LS_KEY, norm); } catch (_) {}
+          return norm;
+        }
+      }
+    } catch (_) {}
+    try {
       if (typeof localStorage !== 'undefined' && localStorage) {
         const saved = localStorage.getItem(CLOUD_API_LS_KEY);
         if (saved) return normalizeApiBase(saved);

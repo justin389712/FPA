@@ -646,7 +646,8 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; color: var(--text); }
   display: block;
   max-height: 360px;
   overflow-y: auto;
-  overflow-x: hidden;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   flex: 1 1 auto;
 }
 .monthly-hm-2col .heatmap-table { width: 100%; height: auto; }
@@ -1029,7 +1030,7 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; color: var(--text); }
 .mini-table th, .mini-table td { padding: 5px 7px; font-size: 12px; }
 
 /* Monthly Heatmap */
-#monthlyHeatmapWrap { overflow-x: hidden; }
+#monthlyHeatmapWrap, #monthlyExcessHeatmapWrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .heatmap-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: clamp(8.5px, 0.72vw, 11px); font-variant-numeric: tabular-nums; }
 .heatmap-table th, .heatmap-table td {
   border: 1px solid var(--border); padding: 5.5px 1px; text-align: center; white-space: nowrap; overflow: hidden; line-height: 1.35;
@@ -1139,7 +1140,8 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; color: var(--text); }
   .rolling-grid { grid-template-columns: 1fr; }
   .monthly-hm-2col, .monthly-2col { grid-template-columns: 1fr; }
   .monthly-hm-2col #monthlyHeatmapWrap,
-  .monthly-hm-2col #monthlyExcessHeatmapWrap { max-height: none; }
+  .monthly-hm-2col #monthlyExcessHeatmapWrap { max-height: none; overflow-x: auto !important; -webkit-overflow-scrolling: touch; }
+  .monthly-hm-2col .heatmap-table { min-width: 620px; font-size: 11px; }
   .drawdown-2col { grid-template-columns: 1fr; }
   .drawdown-2col .subcard > :not(.subcard-head) { height: auto; min-height: 0; max-height: none; overflow: visible; }
   .drawdown-2col #chartDrawdown .svg-chart { height: auto; max-height: none; }
@@ -1339,6 +1341,80 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
   .zoom-box { width: 98vw; height: 90dvh; border-radius: 8px; }
   .modal-box { max-height: 88dvh; }
 }
+
+/* Mobile Settings & Import Overflow Fix v3 — Prevents Grid/Select Right-Edge Clipping on iPhone/Android */
+.settings-grid, .settings-block, .form-grid-2, .field, .form-row, .mini-details, .fund-chips, .quick-row {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.settings-block .input, .settings-block .select {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  text-overflow: ellipsis;
+}
+.mini-details summary {
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.45;
+}
+@media (max-width: 640px) {
+  .settings-grid { grid-template-columns: minmax(0, 1fr) !important; gap: 12px; }
+  .settings-block { width: 100%; min-width: 0 !important; overflow: hidden; }
+  .form-grid-2 { grid-template-columns: minmax(0, 1fr) !important; gap: 8px; }
+  .settings-block .form-row {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+    width: 100%;
+  }
+  .settings-block .form-row > .field,
+  .settings-block .form-row > input,
+  .settings-block .form-row > select,
+  .settings-block .form-row > .input,
+  .settings-block .form-row > .select,
+  .settings-block .form-row > .input-file {
+    flex: 1 1 auto !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+  .settings-block .form-row > button,
+  #btnUnifiedImport,
+  #btnSaveCloudApi,
+  #btnImportBenchmark,
+  #btnOfflineFileImport {
+    width: 100% !important;
+    height: 38px !important;
+    min-height: 38px !important;
+    justify-content: center;
+  }
+  .settings-block .field > span {
+    white-space: normal;
+    word-break: break-word;
+    line-height: 1.35;
+  }
+  .fund-chip {
+    max-width: 100% !important;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .fund-chip b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: calc(100vw - 125px);
+    display: inline-block;
+    vertical-align: bottom;
+  }
+  .quick-row {
+    flex-wrap: wrap !important;
+    gap: 6px;
+  }
+}
+
 
 
 """

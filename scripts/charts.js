@@ -98,6 +98,8 @@
       const totRet = lastVal / 100 - 1;
       return {
         ticker: s.ticker,
+        label: s.label || s.ticker,
+        fullLabel: s.fullLabel || s.label || s.ticker,
         color: s.color || colors[si % colors.length],
         isBenchmark: Boolean(s.isBenchmark),
         isRf: Boolean(s.isRf),
@@ -121,14 +123,14 @@
     };
     let maxEndUnits = 12;
     for (const s of normSeries) {
-      const lbl = `${s.ticker} ${fmtPct(s.totRet, 1)}`;
+      const lbl = `${s.label} ${fmtPct(s.totRet, 1)}`;
       maxEndUnits = Math.max(maxEndUnits, calcTextUnits(lbl));
     }
-    const endFontPx = maxEndUnits > 16 ? 10.5 : 11.5;
-    const charPx = endFontPx * 0.72;
-    const padRight = Math.max(114, Math.min(220, Math.ceil(maxEndUnits * charPx) + 16));
+    const endFontPx = maxEndUnits > 22 ? 9.8 : (maxEndUnits > 16 ? 10.5 : 11.5);
+    const charPx = endFontPx * 0.68;
+    const padRight = Math.max(120, Math.min(275, Math.ceil(maxEndUnits * charPx) + 16));
 
-    const W = 780, H = 330;
+    const W = 820, H = 330;
     const pad = { top: 20, right: padRight, bottom: 34, left: 54 };
     const plotW = W - pad.left - pad.right;
     const plotH = H - pad.top - pad.bottom;
@@ -193,9 +195,9 @@
       const lastPt = s.pts[s.pts.length - 1];
       svg += `<circle cx="${xMap(lastPt.idx).toFixed(1)}" cy="${yMap(lastPt.val).toFixed(1)}" r="${s.isRf || s.isBenchmark ? '2.8' : '3.2'}" fill="${s.color}"/>`;
       endLabels.push({
-        ticker: s.ticker,
+        ticker: s.label,
         color: s.color,
-        text: `${s.ticker} ${fmtPct(s.totRet, 1)}`,
+        text: `${s.label} ${fmtPct(s.totRet, 1)}`,
         y: yMap(lastPt.val)
       });
     }
@@ -249,7 +251,7 @@
       for (const s of normSeries) {
         const pt = s.pts[pIdx];
         const r = pt.val / 100 - 1;
-        html += `<div class="tt-row"><span class="tt-dot" style="background:${s.color}"></span><span>${esc(s.ticker)}</span><strong>${pt.val.toFixed(2)} (${fmtPct(r, 2)})</strong></div>`;
+        html += `<div class="tt-row"><span class="tt-dot" style="background:${s.color}"></span><span>${esc(s.label)}</span><strong>${pt.val.toFixed(2)} (${fmtPct(r, 2)})</strong></div>`;
       }
       tip.innerHTML = html;
       tip.style.display = 'block';
@@ -312,11 +314,14 @@
     const dots = valid.map((p) => {
       const cx = xMap(p.vol), cy = yMap(p.cagr);
       const color = p.color || colors[p.colorIndex % colors.length];
-      const line1 = String(p.ticker || '');
+      const line1 = String(p.label || p.ticker || '');
+      const fullName = String(p.fullLabel || line1);
       const line2 = `${fmtPct(p.cagr, 1)} / ${fmtPctNoSign(p.vol, 1)}`;
-      const w = Math.max(58, Math.ceil(Math.max(line1.length * 6.8, line2.length * 5.6)) + 12);
+      const f1 = line1.length > 18 ? 8.8 : (line1.length > 13 ? 9.4 : 10);
+      const charW1 = f1 * 0.58;
+      const w = Math.max(60, Math.min(185, Math.ceil(Math.max(line1.length * charW1, line2.length * 5.6)) + 12));
       const h = 25;
-      return { p, cx, cy, color, line1, line2, w, h };
+      return { p, cx, cy, color, line1, fullName, f1, line2, w, h };
     });
 
     const minBX = pad.left + 2;
@@ -456,7 +461,7 @@
 
     // 2) Render dots
     dots.forEach((d) => {
-      const tip = `${d.line1} | Annualized Return: ${fmtPct(d.p.cagr, 1)} | Annualized Volatility: ${fmtPctNoSign(d.p.vol, 1)}`;
+      const tip = `${d.fullName} | Annualized Return: ${fmtPct(d.p.cagr, 1)} | Annualized Volatility: ${fmtPctNoSign(d.p.vol, 1)}`;
       if (d.p.isBenchmark) {
         const s = 6.2;
         svg += `<polygon points="${d.cx.toFixed(1)},${(d.cy - s).toFixed(1)} ${(d.cx + s).toFixed(1)},${d.cy.toFixed(1)} ${d.cx.toFixed(1)},${(d.cy + s).toFixed(1)} ${(d.cx - s).toFixed(1)},${d.cy.toFixed(1)}" fill="${d.color}" stroke="#fff" stroke-width="1.5"><title>${esc(tip)}</title></polygon>`;
@@ -472,10 +477,10 @@
     dots.forEach((d, idx) => {
       const box = placedBoxes[idx];
       const midX = box.x + box.w / 2;
-      const tip = `${d.line1} | Annualized Return: ${fmtPct(d.p.cagr, 1)} | Annualized Volatility: ${fmtPctNoSign(d.p.vol, 1)}`;
+      const tip = `${d.fullName} | Annualized Return: ${fmtPct(d.p.cagr, 1)} | Annualized Volatility: ${fmtPctNoSign(d.p.vol, 1)}`;
       svg += `<g><title>${esc(tip)}</title>`;
       svg += `<rect x="${box.x.toFixed(1)}" y="${box.y.toFixed(1)}" width="${box.w.toFixed(1)}" height="${box.h.toFixed(1)}" rx="4" fill="rgba(255,255,255,0.92)" stroke="${d.color}" stroke-width="0.75" stroke-opacity="0.45"/>`;
-      svg += `<text x="${midX.toFixed(1)}" y="${(box.y + 10.8).toFixed(1)}" text-anchor="middle" fill="${d.color}" font-size="10" font-weight="700" style="font-size:10px;font-weight:700">${esc(d.line1)}</text>`;
+      svg += `<text x="${midX.toFixed(1)}" y="${(box.y + 10.8).toFixed(1)}" text-anchor="middle" fill="${d.color}" font-size="${d.f1}" font-weight="700" style="font-size:${d.f1}px;font-weight:700">${esc(d.line1)}</text>`;
       svg += `<text x="${midX.toFixed(1)}" y="${(box.y + 21.2).toFixed(1)}" text-anchor="middle" fill="var(--text-sub)" font-size="9" style="font-size:9px;font-variant-numeric:tabular-nums">${esc(d.line2)}</text>`;
       svg += `</g>`;
     });
@@ -517,13 +522,15 @@
     let curRowW = 0;
     const maxLegW = Math.max(180, plotW);
     for (let fi = 0; fi < nFunds; fi++) {
-      const tk = String(series[fi].ticker || '');
-      const iw = Math.ceil(14 + tk.length * 7.2 + 12);
+      const s = series[fi];
+      const tk = String(s.label || s.ticker || '');
+      const col = s.color || colors[fi % colors.length];
+      const iw = Math.ceil(14 + tk.length * 6.5 + 14);
       if (legRows[legRows.length - 1].length > 0 && curRowW + iw > maxLegW) {
         legRows.push([]);
         curRowW = 0;
       }
-      legRows[legRows.length - 1].push({ tk, color: colors[fi % colors.length], iw });
+      legRows[legRows.length - 1].push({ tk, color: col, isBenchmark: Boolean(s.isBenchmark), iw });
       curRowW += iw;
     }
     const legH = legRows.length * 18;
@@ -588,8 +595,9 @@
         const yVal = yMap(val);
         const topY = Math.min(yZero, yVal);
         const barH = Math.max(1, Math.abs(yVal - yZero));
-        const color = colors[fi % colors.length];
-        svg += `<rect x="${bx.toFixed(1)}" y="${topY.toFixed(1)}" width="${barW.toFixed(1)}" height="${barH.toFixed(1)}" rx="2" fill="${color}" opacity="0.9"><title>${esc(series[fi].ticker)} ${esc(years[yi].label)}: ${fmtPct(val, 2)}</title></rect>`;
+        const color = series[fi].color || colors[fi % colors.length];
+        const barLbl = series[fi].fullLabel || series[fi].label || series[fi].ticker;
+        svg += `<rect x="${bx.toFixed(1)}" y="${topY.toFixed(1)}" width="${barW.toFixed(1)}" height="${barH.toFixed(1)}" rx="2" fill="${color}" opacity="${series[fi].isBenchmark ? '0.82' : '0.9'}"><title>${esc(barLbl)} ${esc(years[yi].label)}: ${fmtPct(val, 2)}</title></rect>`;
         // 柱上数字标签（统一保留 1 位小数，自适应字号 + 相邻防重叠错位）
         const lblTxt = (val * 100).toFixed(1) + '%';
         const lblW = lblTxt.length * annFontPx * 0.58 + 2;
@@ -663,9 +671,10 @@
     let badgesHtml = '';
     if (isRet) {
       badgesHtml = `<div class="rolling-stats" style="--roll-cols:${rollCols}">` + rollingSeries.map((s, si) => {
-        const c = colors[si % colors.length];
+        const c = s.color || colors[si % colors.length];
         const ratio = s.totalWindows > 0 ? `${((s.posWindows / s.totalWindows) * 100).toFixed(1)}%` : '—';
-        return `<span class="roll-pill" title="${esc(s.ticker)} Positive Periods ${s.posWindows}/${s.totalWindows} (${ratio})"><i style="background:${c}"></i><b>${esc(s.ticker)}</b> Pos. Per. ${s.posWindows}/${s.totalWindows} (${ratio})</span>`;
+        const iconStyle = s.isBenchmark ? `background:transparent;border-top:2px dashed ${c};height:0;width:12px;border-radius:0` : `background:${c}`;
+        return `<span class="roll-pill" title="${esc(s.ticker)} Positive Periods ${s.posWindows}/${s.totalWindows} (${ratio})"><i style="${iconStyle}"></i><b>${esc(s.ticker)}</b> Pos. Per. ${s.posWindows}/${s.totalWindows} (${ratio})</span>`;
       }).join('') + '</div>';
     }
 
@@ -695,13 +704,14 @@
         byDate.set(p.date, p.value);
         byYm.set(p.ym || p.date.slice(0, 7), p.value);
       }
-      return { ticker: s.ticker, color: colors[si % colors.length], pts, byDate, byYm };
+      return { ticker: s.ticker, color: s.color || colors[si % colors.length], isBenchmark: Boolean(s.isBenchmark), pts, byDate, byYm };
     });
 
     seriesMeta.forEach((sm) => {
       if (sm.pts.length < 2) return;
       const dPath = sm.pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${xMap(p.date).toFixed(1)},${yMap(p.value).toFixed(1)}`).join('');
-      svg += `<path d="${dPath}" fill="none" stroke="${sm.color}" stroke-width="1.8"/>`;
+      const dashAttr = sm.isBenchmark ? ' stroke-dasharray="5,3"' : '';
+      svg += `<path d="${dPath}" fill="none" stroke="${sm.color}" stroke-width="1.8"${dashAttr}/>`;
     });
 
     // Hover crosshair + active dots + floating tooltip (same UX as Total Return)
@@ -791,14 +801,14 @@
     const rets = completeMonths.map(m => m.ret);
     const minR = Math.min(...rets);
     const maxR = Math.max(...rets);
-    // Always keep 0% dead-center with exactly 5 bins left (<0) and 5 bins right (>=0);
+    // Always keep 0% dead-center with 10 bins left (<0) and 10 bins right (>=0) = 20 bins;
     // auto-scale bin width cleanly to cover max(|minR|, |maxR|)
-    const BINS_PER_SIDE = 5;
+    const BINS_PER_SIDE = 10;
     const maxAbs = Math.max(Math.abs(minR), Math.abs(maxR), 0.005);
     const rawBin = maxAbs / BINS_PER_SIDE;
-    const NICE_STEPS = [0.0025, 0.005, 0.01, 0.015, 0.02, 0.025, 0.03, 0.04, 0.05, 0.06, 0.08, 0.10, 0.12, 0.15, 0.20, 0.25, 0.30, 0.50];
+    const NICE_STEPS = [0.001, 0.002, 0.0025, 0.005, 0.0075, 0.01, 0.0125, 0.015, 0.02, 0.025, 0.03, 0.04, 0.05, 0.06, 0.08, 0.10, 0.12, 0.15, 0.20, 0.25];
     let binSize = NICE_STEPS.find(s => s >= rawBin - 1e-12);
-    if (!binSize) binSize = Math.ceil(rawBin * 20) / 20;
+    if (!binSize) binSize = Math.ceil(rawBin * 100) / 100;
 
     const halfRange = BINS_PER_SIDE * binSize;
     const loBin = -halfRange;
@@ -823,8 +833,8 @@
     };
 
     const maxCnt = Math.max(1, ...bins.map(b => b.count));
-    const W = 450, H = 308;
-    const pad = { top: 22, right: 18, bottom: 40, left: 34 };
+    const W = 680, H = 310;
+    const pad = { top: 22, right: 18, bottom: 40, left: 36 };
     const plotW = W - pad.left - pad.right;
     const plotH = H - pad.top - pad.bottom;
     const bw = plotW / bins.length;
@@ -845,8 +855,8 @@
     const xz = pad.left + zeroIdx * bw;
     svg += `<line x1="${xz.toFixed(1)}" y1="${pad.top}" x2="${xz.toFixed(1)}" y2="${baseY.toFixed(1)}" stroke="var(--axis-strong)" stroke-width="1" stroke-dasharray="3,3"/>`;
 
-    // Strict equal bar width & identical inter-bar gap across all 10 bars (including across 0%)
-    const barGap = 6;
+    // Strict equal bar width & identical inter-bar gap across all 20 bars (including across 0%)
+    const barGap = 3.5;
     const barW = Math.max(4, bw - barGap);
     bins.forEach((b, i) => {
       const x = pad.left + i * bw + barGap / 2;
@@ -855,7 +865,7 @@
       const fill = i < BINS_PER_SIDE ? '#dc2626' : (color || '#1e40af');
       svg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="${fill}" opacity="0.84"><title>${fmtBinPct(b.lo)} to ${fmtBinPct(b.hi)}: ${b.count} ${b.count === 1 ? 'month' : 'months'}</title></rect>`;
       if (b.count > 0) {
-        svg += `<text x="${(x + barW / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" text-anchor="middle" class="bar-val-label" style="font-size:10.5px">${b.count}</text>`;
+        svg += `<text x="${(x + barW / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" text-anchor="middle" class="bar-val-label" style="font-size:9.8px">${b.count}</text>`;
       }
     });
 
@@ -874,7 +884,7 @@
       const showLabel = (Math.abs(k - zeroIdx) % labelStep === 0);
       svg += `<line x1="${xk.toFixed(1)}" y1="${baseY.toFixed(1)}" x2="${xk.toFixed(1)}" y2="${(baseY + (showLabel ? 5 : 3)).toFixed(1)}" stroke="${isZero ? 'var(--text)' : 'var(--axis-strong)'}" stroke-width="${isZero ? 1.3 : 1}"/>`;
       if (showLabel) {
-        svg += `<text x="${xk.toFixed(1)}" y="${(baseY + 18).toFixed(1)}" text-anchor="middle" class="axis-text" style="font-size:10.5px;${isZero ? 'font-weight:700;fill:var(--text)' : ''}">${tickLabels[k]}</text>`;
+        svg += `<text x="${xk.toFixed(1)}" y="${(baseY + 18).toFixed(1)}" text-anchor="middle" class="axis-text" style="font-size:9.8px;${isZero ? 'font-weight:700;fill:var(--text)' : ''}">${tickLabels[k]}</text>`;
       }
     }
 
@@ -897,6 +907,23 @@
     const pkVals = ddData.peakVals || [];
     const pkDates = ddData.peakDates || [];
     const ticker = (opts && opts.ticker) ? opts.ticker : '';
+    const benchDd = (opts && opts.benchDd && opts.benchDd.dates && opts.benchDd.dates.length >= 2) ? opts.benchDd : null;
+    const benchTicker = (opts && opts.benchTicker) ? opts.benchTicker : 'Benchmark';
+
+    // Align benchmark drawdown onto fund dates (carry-last <= date)
+    let benchAligned = null;
+    if (benchDd) {
+      benchAligned = new Array(dates.length).fill(null);
+      const bDates = benchDd.dates;
+      const bDds = benchDd.drawdowns;
+      let bi = 0;
+      for (let i = 0; i < dates.length; i++) {
+        const dt = dates[i];
+        while (bi + 1 < bDates.length && bDates[bi + 1] <= dt) bi++;
+        if (bDates[bi] <= dt) benchAligned[i] = bDds[bi];
+      }
+      if (!benchAligned.some(v => v !== null && Number.isFinite(v))) benchAligned = null;
+    }
 
     // Downsample cleanly while preserving exact Top 5 trough extremes (max 450 points)
     const top5List = (ddData.top5 || []).filter(ep => ep && ep.depth < -1e-6);
@@ -923,7 +950,12 @@
       idxs = Array.from(idxSet).sort((a, b) => a - b);
     }
 
-    const minDd = Math.min(0, ...dds);
+    let minDd = Math.min(0, ...dds);
+    if (benchAligned) {
+      for (const v of benchAligned) {
+        if (v !== null && Number.isFinite(v) && v < minDd) minDd = v;
+      }
+    }
     const absMax = Math.abs(minDd);
     let step;
     if (absMax <= 0.025) step = 0.005;
@@ -937,8 +969,8 @@
     const yLo = absMax < 1e-6 ? -0.05 : -Math.ceil((absMax + 1e-9) / step) * step;
     const pctDecimals = step < 0.01 - 1e-9 ? 1 : 0;
 
-    const W = 760, H = 290;
-    const pad = { top: 18, right: 20, bottom: 30, left: 48 };
+    const W = 760, H = 298;
+    const pad = { top: benchAligned ? 26 : 18, right: 20, bottom: 30, left: 48 };
     const plotW = W - pad.left - pad.right;
     const plotH = H - pad.top - pad.bottom;
     const plotBottom = pad.top + plotH;
@@ -975,6 +1007,28 @@
       + ` L${xMap(idxs[idxs.length - 1]).toFixed(1)},${yZero.toFixed(1)} Z`;
 
     svg += `<path d="${areaPath}" fill="rgba(220, 38, 38, 0.14)"/>`;
+    if (benchAligned) {
+      let bPath = '';
+      let started = false;
+      for (const idx of idxs) {
+        const bv = benchAligned[idx];
+        if (bv !== null && Number.isFinite(bv)) {
+          bPath += `${started ? 'L' : 'M'}${xMap(idx).toFixed(1)},${yMap(bv).toFixed(1)}`;
+          started = true;
+        }
+      }
+      if (bPath) {
+        svg += `<path d="${bPath}" fill="none" stroke="#475569" stroke-width="1.5" stroke-dasharray="5,3" stroke-linejoin="round"/>`;
+      }
+      // Inline top-left legend for Fund vs Benchmark
+      const legY = 12;
+      let lx = pad.left;
+      svg += `<line x1="${lx}" y1="${legY}" x2="${lx + 14}" y2="${legY}" stroke="#dc2626" stroke-width="2"/>`;
+      svg += `<text x="${lx + 18}" y="${legY + 3.5}" class="axis-text" style="font-size:10.5px;fill:var(--text-sub);font-weight:600">${esc(ticker || 'Fund')}</text>`;
+      lx += 18 + (ticker || 'Fund').length * 6.5 + 16;
+      svg += `<line x1="${lx}" y1="${legY}" x2="${lx + 14}" y2="${legY}" stroke="#475569" stroke-width="1.8" stroke-dasharray="4,2.5"/>`;
+      svg += `<text x="${lx + 18}" y="${legY + 3.5}" class="axis-text" style="font-size:10.5px;fill:var(--text-sub);font-weight:500">${esc(benchTicker)}</text>`;
+    }
     svg += `<path d="${linePath}" fill="none" stroke="#dc2626" stroke-width="1.6" stroke-linejoin="round"/>`;
 
     // Highlight Top 5 drawdown troughs with 2D anti-overlap pill labels
@@ -1069,6 +1123,9 @@
     // Hover crosshair + dot + tooltip
     svg += `<line class="hover-line" x1="0" y1="${pad.top}" x2="0" y2="${plotBottom.toFixed(1)}" stroke="var(--text-muted)" stroke-dasharray="3,3" visibility="hidden"/>`;
     svg += `<circle class="hover-dot" cx="0" cy="0" r="3.6" fill="#dc2626" stroke="#fff" stroke-width="1.4" visibility="hidden"/>`;
+    if (benchAligned) {
+      svg += `<circle class="hover-dot-bm" cx="0" cy="0" r="3.2" fill="#475569" stroke="#fff" stroke-width="1.3" visibility="hidden"/>`;
+    }
     svg += `<rect class="hover-rect" x="${pad.left}" y="${pad.top}" width="${plotW}" height="${plotH}" fill="transparent" style="cursor:crosshair"/>`;
     svg += `</svg><div class="chart-tooltip" style="display:none"></div></div>`;
 
@@ -1078,6 +1135,7 @@
     const svgEl = container.querySelector('svg');
     const hLine = container.querySelector('.hover-line');
     const hDot = container.querySelector('.hover-dot');
+    const hDotBm = container.querySelector('.hover-dot-bm');
     const hRect = container.querySelector('.hover-rect');
     const tip = container.querySelector('.chart-tooltip');
     if (!hRect || !svgEl || !wrap || !tip) return;
@@ -1105,8 +1163,21 @@
       const navVal = vals[realIdx];
       const pkVal = pkVals[realIdx];
       const pkDt = pkDates[realIdx];
+      const bmDdVal = benchAligned ? benchAligned[realIdx] : null;
+      if (hDotBm) {
+        if (bmDdVal !== null && Number.isFinite(bmDdVal)) {
+          hDotBm.setAttribute('cx', xPos.toFixed(1));
+          hDotBm.setAttribute('cy', yMap(bmDdVal).toFixed(1));
+          hDotBm.setAttribute('visibility', 'visible');
+        } else {
+          hDotBm.setAttribute('visibility', 'hidden');
+        }
+      }
       let html = `<div class="tt-date">${esc(dates[realIdx])}</div>`;
       html += `<div class="tt-row"><span class="tt-dot" style="background:#dc2626"></span><span>${esc(ticker || 'Drawdown')}</span><strong>${fmtPct(ddVal, 2)}</strong></div>`;
+      if (bmDdVal !== null && Number.isFinite(bmDdVal)) {
+        html += `<div class="tt-row"><span class="tt-dot" style="background:#475569"></span><span>${esc(benchTicker)}</span><strong>${fmtPct(bmDdVal, 2)}</strong></div>`;
+      }
       if (Number.isFinite(navVal)) {
         html += `<div class="tt-row"><span style="color:var(--text-muted)">NAV</span><strong>${navVal.toFixed(2)}</strong></div>`;
       }
@@ -1129,6 +1200,7 @@
     hRect.addEventListener('mouseleave', () => {
       hLine.setAttribute('visibility', 'hidden');
       if (hDot) hDot.setAttribute('visibility', 'hidden');
+      if (hDotBm) hDotBm.setAttribute('visibility', 'hidden');
       tip.style.display = 'none';
     });
   }
@@ -1136,16 +1208,37 @@
   // ============================================================================
   // 6. Stress Scenarios Grouped Bar Chart
   // ============================================================================
-  function renderStressBarChart(container, stressRows, funds, palette, metricKey) {
+  function renderStressBarChart(container, stressRows, funds, palette, metricKey, benchObj) {
     if (!container) return;
     const key = metricKey === 'maxDrawdown' ? 'maxDrawdown' : 'cumReturn';
-    // Keep scenarios where at least 1 selected fund has data; cap chart to 12 most recent for readability
-    const covered = (stressRows || []).filter(r => funds.some(f => r.byFund[f.id] && Number.isFinite(r.byFund[f.id][key])));
+    const hasBench = Boolean(benchObj && benchObj.seriesType !== 'annual_rate' && benchObj.seriesType !== 'return');
+    // Keep scenarios where at least 1 selected fund (or benchmark) has data; cap chart to 12 most recent for readability
+    const covered = (stressRows || []).filter(r =>
+      funds.some(f => r.byFund[f.id] && Number.isFinite(r.byFund[f.id][key])) ||
+      (hasBench && r.bench && Number.isFinite(r.bench[key]))
+    );
     if (!covered.length) {
       container.innerHTML = '<div class="chart-empty">No historical stress scenarios overlap with the selected funds\' inception dates.</div>';
       return;
     }
     const chartRows = covered.slice(0, 12);
+    const benchHasData = hasBench && chartRows.some(r => r.bench && Number.isFinite(r.bench[key]));
+    const barItems = funds.map((f, idx) => ({
+      id: f.id,
+      ticker: f.ticker,
+      color: palette[idx % palette.length],
+      isBenchmark: false,
+      getRes: (r) => r.byFund[f.id]
+    }));
+    if (benchHasData) {
+      barItems.push({
+        id: '__REF_BM__',
+        ticker: `BM (${benchObj.ticker})`,
+        color: '#475569',
+        isBenchmark: true,
+        getRes: (r) => r.bench
+      });
+    }
 
     const W = 1400, H = 330;
     const pad = { top: 38, right: 20, bottom: 48, left: 52 };
@@ -1154,8 +1247,8 @@
 
     let rawMin = 0, rawMax = 0;
     for (const r of chartRows) {
-      for (const f of funds) {
-        const res = r.byFund[f.id];
+      for (const item of barItems) {
+        const res = item.getRes(r);
         if (res && Number.isFinite(res[key])) {
           if (res[key] < rawMin) rawMin = res[key];
           if (res[key] > rawMax) rawMax = res[key];
@@ -1174,8 +1267,8 @@
     const groupW = plotW / chartRows.length;
     const innerPad = Math.max(6, groupW * 0.14);
     const barAreaW = Math.max(10, groupW - innerPad * 2);
-    const barW = Math.max(4, Math.min(22, barAreaW / Math.max(1, funds.length) - 2));
-    const totalBarsW = funds.length * barW + (funds.length - 1) * 2;
+    const barW = Math.max(4, Math.min(22, barAreaW / Math.max(1, barItems.length) - 2));
+    const totalBarsW = barItems.length * barW + (barItems.length - 1) * 2;
 
     let svg = `<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" class="svg-chart" role="img" aria-label="Stress Scenarios Performance">`;
 
@@ -1194,11 +1287,10 @@
 
     // Legend at top (matched to table font size ~12px at 1:1 scale)
     let lx = pad.left;
-    funds.forEach((f, idx) => {
-      const col = palette[idx % palette.length];
-      svg += `<rect x="${lx.toFixed(1)}" y="8" width="9" height="9" rx="2" fill="${col}"/>`;
-      svg += `<text x="${(lx + 13).toFixed(1)}" y="16.5" fill="var(--text-sub)" font-size="12" font-weight="500" style="font-size:12px">${esc(f.ticker)}</text>`;
-      lx += 13 + f.ticker.length * 7.2 + 16;
+    barItems.forEach((item) => {
+      svg += `<rect x="${lx.toFixed(1)}" y="8" width="9" height="9" rx="2" fill="${item.color}"/>`;
+      svg += `<text x="${(lx + 13).toFixed(1)}" y="16.5" fill="var(--text-sub)" font-size="12" font-weight="500" style="font-size:12px">${esc(item.ticker)}</text>`;
+      lx += 13 + item.ticker.length * 7.2 + 16;
     });
 
     // Bars + adaptive 1-decimal % data labels with anti-overlap stagger
@@ -1206,17 +1298,17 @@
     chartRows.forEach((r, gi) => {
       const gx = pad.left + gi * groupW + (groupW - totalBarsW) / 2;
       const placedLbls = [];
-      funds.forEach((f, fi) => {
-        const res = r.byFund[f.id];
+      barItems.forEach((item, fi) => {
+        const res = item.getRes(r);
         if (!res || !Number.isFinite(res[key])) return;
         const val = res[key];
         const bx = gx + fi * (barW + 2);
         const yVal = yOf(val);
         const by = Math.min(zeroY, yVal);
         const bh = Math.max(1.2, Math.abs(zeroY - yVal));
-        const col = palette[fi % palette.length];
-        const tip = `${r.name} (${r.start} ~ ${r.end}) | ${f.ticker}: ${fmtPct(val)}`;
-        svg += `<rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="1.5" fill="${col}" opacity="0.92"><title>${esc(tip)}</title></rect>`;
+        const col = item.color;
+        const tip = `${r.name} (${r.start} ~ ${r.end}) | ${item.ticker}: ${fmtPct(val)}`;
+        svg += `<rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="1.5" fill="${col}" opacity="${item.isBenchmark ? '0.82' : '0.92'}"><title>${esc(tip)}</title></rect>`;
 
         const lblTxt = (val * 100).toFixed(1) + '%';
         const lblW = lblTxt.length * stressLblFont * 0.58 + 2;

@@ -34,18 +34,229 @@
   const FUND_INFO_FIELDS = [
     { key: 'ticker', label: 'Ticker' },
     { key: 'name', label: 'Fund Name' },
+    { key: 'shareClass', label: 'Share Class' },
+    { key: 'currency', label: 'Currency' },
+    { key: 'accInc', label: 'Acc / Inc' },
     { key: 'latestClose', label: 'Close Price' },
     { key: 'fundInceptionDate', label: 'Fund Inception' },
     { key: 'shareInceptionDate', label: 'Share Class Inception' },
     { key: 'aum', label: 'AUM' },
     { key: 'manager', label: 'Fund Manager' },
-    { key: 'shareClass', label: 'Share Class' },
     { key: 'managementFee', label: 'Management Fee' },
     { key: 'expenseRatio', label: 'Expense Ratio' },
     { key: 'isinCusip', label: 'ISIN / CUSIP' },
     { key: 'morningstarRating', label: 'Morningstar' },
     { key: 'lipperRating', label: 'Lipper' }
   ];
+
+  // Parse rich fund names (e.g. FT Markets / UCITS / Morningstar) into coreName, shareClass, currency, accInc
+  function parseFundNameDetails(rawName, fallbackCurrency) {
+    const orig = String(rawName || '').trim().replace(/\s+/g, ' ');
+    if (!orig) {
+      return { coreName: '', shareClass: null, currency: fallbackCurrency || null, accInc: null, parsed: false };
+    }
+    const CCY_RE = /^(USD|EUR|GBP|CHF|JPY|HKD|SGD|AUD|CAD|CNH|CNY|RMB|NZD|SEK|NOK|DKK|PLN|ZAR|MXN|BRL)$/i;
+    const ACC_RE = /^(Accumulation|Accumulating|Accum|Acc|Capitalisation|Cap)$/i;
+    const INC_RE = /^(Income|Inc|Distribution|Distributing|Dist|Dis|MDis|QDis|ADis|SDis|MInc|QInc|AInc|Dividend|Div|Mth|Monthly|Quarterly|MINCOME(?:\([A-Z0-9]+\))?|QINCOME(?:\([A-Z0-9]+\))?|AINCOME(?:\([A-Z0-9]+\))?)$/i;
+    const NAMED_CLASS_RE = /^(Institutional|Inst|Investor|Retail|Administrative|Admin|Advisor|Adviser|Premier|Select|Wholesale|Super|Founders|Founder|Preferred|Private|Clean|Legacy|Core|Prime|Classic)$/i;
+    const CODE_CLASS_RE = /^(?:[A-Z][0-9]?|[A-Z]{1,2}[0-9]|[IAYECWZXRMPDFBHNS][0-9]?|R[0-9]|Class\s+[A-Z0-9]+|[A-Z0-9]+\s+Class)$/i;
+
+    let currency = null;
+    let accInc = null;
+    let shareClass = null;
+    let core = orig;
+
+    // Pattern A: Hyphen-joined trailing share descriptor, e.g. "... Fund Y-Acc-USD", "... Fund A-MINCOME(G)-USD", "... Fund A-ACC-EUR (hedged)"
+    const hyphRe = /\s+([A-Z][A-Z0-9]{0,2})-(Acc|Accum|Accumulation|Inc|Income|Dis|Dist|MDis|QDis|MINCOME(?:\([A-Z0-9]+\))?|QINCOME(?:\([A-Z0-9]+\))?|AINCOME(?:\([A-Z0-9]+\))?)-(USD|EUR|GBP|CHF|JPY|HKD|SGD|AUD|CAD|CNH|CNY|RMB|NZD|SEK|NOK|DKK)(?:\s*\([^)]*\)|\s+Hedged|\s*-\s*Hedged)?$/i;
+    const mHyph = core.match(hyphRe);
+    if (mHyph) {
+      shareClass = mHyph[1].toUpperCase();
+      accInc = /^acc/i.test(mHyph[2]) ? 'Acc' : 'Inc';
+      currency = mHyph[3].toUpperCase();
+      core = core.slice(0, mHyph.index).trim();
+    } else {
+      // Pattern B: Parenthesized distribution + currency, e.g. "... Fund A (acc) - USD", "... Fund I (mth) - EUR (hedged)"
+      const parenRe = /\s+(?:Class\s+)?([A-Z][0-9]?|Institutional|Inst|Retail|Investor|Admin|Advisor|Adviser|Premier|Select)\s*\((acc|accum|inc|dis|dist|div|mth|qtr|s-a|ann|distributing|accumulating)\)(?:\s*-?\s*(USD|EUR|GBP|CHF|JPY|HKD|SGD|AUD|CAD|CNH|CNY|RMB|NZD|SEK|NOK|DKK))?(?:\s*\([^)]*\)|\s+Hedged)?$/i;
+      const mParen = core.match(parenRe);
+      if (mParen) {
+        shareClass = mParen[1];
+        accInc = /^acc/i.test(mParen[2]) ? 'Acc' : 'Inc';
+        if (mParen[3]) currency = mParen[3].toUpperCase();
+        core = core.slice(0, mParen.index).trim();
+      } else {
+        // Pattern C: Token-by-token peel from the right (e.g. "PIMCO GIS Income Fund Institutional USD Accumulation", "E Class USD Income", "A2 USD")
+        let work = core.replace(/\s*\((?:USD|EUR|GBP|CHF|JPY|HKD|SGD|AUD|CAD|CNH|CNY|RMB)?\s*Hedged\)$/i, (m) => {
+          const cm = m.match(/(USD|EUR|GBP|CHF|JPY|HKD|SGD|AUD|CAD|CNH|CNY|RMB)/i);
+          if (cm && !currency) currency = cm[1].toUpperCase();
+          return '';
+        }).replace(/\s+Hedged$/i, '').trim();
+
+        const tokens = work.split(' ');
+        let cut = tokens.length;
+        let matchedAny = false;
+        // Peel up to 5 trailing metadata tokens
+        for (let step = 0; step < 5 && cut > 1; step++) {
+          const t = tokens[cut - 1].replace(/^[([]|[)\],]$/g, '');
+          const prev = cut >= 2 ? tokens[cut - 2].replace(/^[([]|[)\],]$/g, '') : '';
+          if (!accInc && ACC_RE.test(t)) {
+            accInc = 'Acc';
+            cut--;
+            matchedAny = true;
+            continue;
+          }
+          if (!accInc && INC_RE.test(t)) {
+            // Avoid stripping "Income" if it is part of the core fund name like "PIMCO GIS Income Fund"
+            // Only peel "Income" when it is at the very end AFTER Fund/Portfolio/Trust OR after currency/shareClass
+            const remainingStr = tokens.slice(0, cut - 1).join(' ');
+            if (!/^Income$/i.test(t) || matchedAny || /\b(Fund|Portfolio|Trust|SICAV|ETF|Bond|Credit|Equity|Strategy)\b/i.test(remainingStr)) {
+              accInc = 'Inc';
+              cut--;
+              matchedAny = true;
+              continue;
+            }
+          }
+          if (!currency && CCY_RE.test(t)) {
+            currency = t.toUpperCase();
+            cut--;
+            matchedAny = true;
+            continue;
+          }
+          if (!shareClass && /^Class$/i.test(t) && prev && (/^[A-Z][0-9]?$/i.test(prev) || NAMED_CLASS_RE.test(prev))) {
+            shareClass = prev;
+            cut -= 2;
+            matchedAny = true;
+            continue;
+          }
+          if (!shareClass && /^Class$/i.test(prev) && (/^[A-Z][0-9]?$/i.test(t) || NAMED_CLASS_RE.test(t))) {
+            shareClass = t;
+            cut -= 2;
+            matchedAny = true;
+            continue;
+          }
+          if (!shareClass && NAMED_CLASS_RE.test(t) && (matchedAny || /\b(Fund|Portfolio|Trust|SICAV|Bond|Income|Equity|Strategy)\b/i.test(tokens.slice(0, cut - 1).join(' ')))) {
+            shareClass = t;
+            cut--;
+            matchedAny = true;
+            continue;
+          }
+          if (!shareClass && matchedAny && /^[A-Z][0-9]?$/i.test(t) && CODE_CLASS_RE.test(t)) {
+            shareClass = t.toUpperCase();
+            cut--;
+            matchedAny = true;
+            continue;
+          }
+          break;
+        }
+        if (matchedAny && cut >= 2) {
+          core = tokens.slice(0, cut).join(' ').replace(/[\s\-–—:,]+$/, '').trim();
+        }
+      }
+    }
+
+    if (!currency && fallbackCurrency) currency = String(fallbackCurrency).toUpperCase();
+    return {
+      coreName: core || orig,
+      shareClass: shareClass || null,
+      currency: currency || null,
+      accInc: accInc || null,
+      parsed: Boolean(shareClass || accInc || (core && core !== orig))
+    };
+  }
+
+  // Strip trailing "as of <date>" from AUM strings (e.g. "67.8bn GBP as of 31 Oct 2026" -> { display: "67.8bn GBP", asOf: "31 Oct 2026" })
+  function splitAumAndAsOf(rawAum) {
+    const s = String(rawAum || '').trim();
+    if (!s || s === '—') return { display: '—', asOf: null };
+    const m = s.match(/\s*\(?\s*as\s+of\s+([^)]+?)\s*\)?\s*$/i);
+    if (!m) return { display: s, asOf: null };
+    const clean = s.slice(0, m.index).replace(/[\s,;\-–—]+$/, '').trim();
+    const asOf = m[1].trim();
+    return { display: clean || s, asOf: asOf || null };
+  }
+
+  // Resolve a concise, distinguishable core fund name for charts & tables
+  function getCoreFundLabel(fund, allFunds, maxLen) {
+    if (!fund) return '';
+    const parsed = parseFundNameDetails(fund.name || fund.ticker, fund.currency);
+    let base = parsed.coreName || fund.name || fund.ticker;
+    // Disambiguate if 2+ active funds share the same core name
+    if (Array.isArray(allFunds) && allFunds.length > 1) {
+      const sameCount = allFunds.filter(other => {
+        const op = parseFundNameDetails(other.name || other.ticker, other.currency);
+        return (op.coreName || other.name || other.ticker) === base;
+      }).length;
+      if (sameCount > 1) {
+        const tags = [parsed.shareClass, parsed.currency, parsed.accInc].filter(Boolean);
+        const suffix = tags.length ? tags.join(' ') : fund.ticker;
+        base = `${base} (${suffix})`;
+      }
+    }
+    if (maxLen && base.length > maxLen) {
+      const cut = base.slice(0, maxLen - 1);
+      const lastSp = cut.lastIndexOf(' ');
+      base = (lastSp > maxLen * 0.55 ? cut.slice(0, lastSp) : cut).replace(/[\s\-–—,:]+$/, '') + '…';
+    }
+    return base;
+  }
+
+  // Unified Fund Facts field value resolver (table, mobile cards, provenance modal, CSV)
+  function getFundFactDisplayValue(f, fieldKey) {
+    if (fieldKey === 'latestClose') return getLatestCloseInfo(f).display;
+    const off = f.meta && f.meta.official ? f.meta.official : null;
+    const customFields = f.meta && f.meta.fields ? f.meta.fields : null;
+    const rec = (off && off.fields[fieldKey]) ? off.fields[fieldKey] : (customFields && customFields[fieldKey] ? customFields[fieldKey] : null);
+    const rawName = (off && off.fields.name && off.fields.name.value)
+      ? off.fields.name.value
+      : ((customFields && customFields.name && customFields.name.value) ? customFields.name.value : f.name);
+    const parsed = parseFundNameDetails(rawName, f.currency);
+
+    if (fieldKey === 'name') {
+      return parsed.coreName || rawName || f.name || '—';
+    }
+    if (fieldKey === 'shareClass') {
+      if (parsed.shareClass) return parsed.shareClass;
+      return (rec && rec.value) ? rec.value : '—';
+    }
+    if (fieldKey === 'currency') {
+      if (parsed.currency) return parsed.currency;
+      if (f.currency) return f.currency;
+      return (rec && rec.value) ? rec.value : '—';
+    }
+    if (fieldKey === 'accInc') {
+      if (parsed.accInc) return parsed.accInc;
+      return (rec && rec.value) ? rec.value : '—';
+    }
+    if (fieldKey === 'aum') {
+      const rawAum = (rec && rec.value) ? rec.value : '';
+      return splitAumAndAsOf(rawAum).display;
+    }
+    let val = (rec && rec.value) ? rec.value : '—';
+    if (val === '—') {
+      if (fieldKey === 'ticker') val = f.ticker;
+      else if (fieldKey === 'shareInceptionDate' && f.series && f.series.dates && f.series.dates.length) val = f.series.dates[0];
+    }
+    return val;
+  }
+
+  function buildFundFactsAumNote(funds) {
+    const entries = [];
+    for (const f of (funds || [])) {
+      const off = f.meta && f.meta.official ? f.meta.official : null;
+      const customFields = f.meta && f.meta.fields ? f.meta.fields : null;
+      const rec = (off && off.fields.aum) ? off.fields.aum : (customFields && customFields.aum ? customFields.aum : null);
+      if (!rec || !rec.value) continue;
+      const sp = splitAumAndAsOf(rec.value);
+      if (sp.asOf) {
+        entries.push({ ticker: f.ticker, asOf: sp.asOf });
+      }
+    }
+    if (!entries.length) return '';
+    const uniqueDates = Array.from(new Set(entries.map(e => e.asOf)));
+    if (uniqueDates.length === 1 && entries.length === funds.length) {
+      return `Note: AUM as of ${uniqueDates[0]}.`;
+    }
+    return 'Note: AUM as of ' + entries.map(e => `${e.ticker} (${e.asOf})`).join(' · ') + '.';
+  }
 
   // 运行时状态（从内嵌 JSON 载荷恢复）
   let STATE = null;
@@ -1761,25 +1972,12 @@
         ${narrow ? `
         <div class="info-cards">
           ${funds.map((f, fi) => {
-            const off = f.meta && f.meta.official ? f.meta.official : null;
             return `
               <div class="info-card" style="border-top:3px solid ${PALETTE[fi % PALETTE.length]}">
-                <div class="info-card-title"><b>${esc(f.ticker)}</b> · ${esc(f.name)}</div>
+                <div class="info-card-title"><b>${esc(f.ticker)}</b> · ${esc(getFundFactDisplayValue(f, 'name'))}</div>
                 <dl class="info-dl">
                   ${FUND_INFO_FIELDS.map(fd => {
-                    let val = '—';
-                    if (fd.key === 'latestClose') {
-                      val = getLatestCloseInfo(f).display;
-                    } else {
-                      const customFields = f.meta && f.meta.fields ? f.meta.fields : null;
-                      const rec = (off && off.fields[fd.key]) ? off.fields[fd.key] : (customFields && customFields[fd.key] ? customFields[fd.key] : null);
-                      val = rec && rec.value ? rec.value : '—';
-                      if (val === '—') {
-                        if (fd.key === 'name') val = f.name;
-                        else if (fd.key === 'ticker') val = f.ticker;
-                        else if (fd.key === 'shareInceptionDate' && f.series && f.series.dates && f.series.dates.length) val = f.series.dates[0];
-                      }
-                    }
+                    const val = getFundFactDisplayValue(f, fd.key);
                     return `<div class="info-dl-row clickable" data-info-fund="${esc(f.id)}" data-info-field="${fd.key}"><dt>${fd.label}</dt><dd>${escMultiline(val)}</dd></div>`;
                   }).join('')}
                 </dl>
@@ -1797,24 +1995,14 @@
             </thead>
             <tbody>
               ${funds.map((f, fi) => {
-                const off = f.meta && f.meta.official ? f.meta.official : null;
                 return `
                   <tr>
                     <td class="col-sticky-left clickable" data-info-fund="${esc(f.id)}" data-info-field="ticker" style="white-space:nowrap">
                       <span class="dot" style="background:${PALETTE[fi % PALETTE.length]}"></span><b>${esc(f.ticker)}</b>
                     </td>
                     ${FUND_INFO_FIELDS.filter(fd => fd.key !== 'ticker').map(fd => {
-                      let val = '—';
-                      if (fd.key === 'latestClose') {
-                        val = getLatestCloseInfo(f).display;
-                      } else {
-                        const customFields = f.meta && f.meta.fields ? f.meta.fields : null;
-                        const rec = (off && off.fields[fd.key]) ? off.fields[fd.key] : (customFields && customFields[fd.key] ? customFields[fd.key] : null);
-                        val = rec && rec.value ? rec.value : '—';
-                        if (val === '—' && fd.key === 'name') val = f.name;
-                        if (val === '—' && fd.key === 'shareInceptionDate' && f.series && f.series.dates && f.series.dates.length) val = f.series.dates[0];
-                      }
-                      const noWrap = (fd.key === 'aum' || fd.key === 'latestClose') ? ' style="white-space:nowrap"' : '';
+                      const val = getFundFactDisplayValue(f, fd.key);
+                      const noWrap = (fd.key === 'aum' || fd.key === 'latestClose' || fd.key === 'currency' || fd.key === 'accInc' || fd.key === 'shareClass') ? ' style="white-space:nowrap"' : '';
                       return `<td class="clickable ${val === '—' ? 'val-muted' : ''}"${noWrap} data-info-fund="${esc(f.id)}" data-info-field="${fd.key}">${escMultiline(val)}</td>`;
                     }).join('')}
                   </tr>
@@ -1823,6 +2011,7 @@
             </tbody>
           </table>
         </div>`}
+        ${(() => { const aumNote = buildFundFactsAumNote(funds); return aumNote ? `<div class="sc-note" id="fundFactsAumNote">${esc(aumNote)}</div>` : ''; })()}
       </section>
 
       <!-- 模块 0.5：Fund Scorecard & Rating（五维机构评分与星级总览） -->
@@ -1895,7 +2084,7 @@
                 return `
                   <tr>
                     <td class="sc-rank">${it.rank !== null ? '#' + it.rank : '—'}</td>
-                    <td class="sc-col-fund" title="${esc(it.name)}"><span class="dot" style="background:${col}"></span><b>${esc(it.ticker)}</b><span class="sc-fund-sub">${esc(it.name)}</span></td>
+                    <td class="sc-col-fund" title="${esc(it.name)}"><div class="sc-fund-line1"><span class="dot" style="background:${col}"></span><b>${esc(it.ticker)}</b></div><div class="sc-fund-line2">${esc(parseFundNameDetails(it.name, '').coreName || it.name)}</div></td>
                     <td>${renderStarSvgs(it.stars)}</td>
                     <td><span class="sc-overall-pill ${scOverallBadgeClass(it.overall)}">${ovText}</span></td>
                     ${renderPillarCell(it.pillars.riskAdj, it.tips.riskAdj)}
@@ -1982,7 +2171,7 @@
                 const rowCls = r.isRefRow ? ' class="ref-summary-row"' : '';
                 return `
                 <tr${rowCls}>
-                  <td class="col-sticky-left"><span class="dot" style="background:${dotColor}"></span><b>${esc(r.ticker)}</b></td>
+                  <td class="col-sticky-left" title="${esc(r.name ? (r.ticker + ' · ' + r.name) : r.ticker)}"><span class="dot" style="background:${dotColor}"></span><b>${esc(r.isRefRow ? r.ticker : getCoreFundLabel(funds.find(f => f.id === r.id) || r, funds, 36))}</b></td>
                   ${E.FIXED_PERIOD_COLS.map(c => {
                     const cell = r.cells[c.key];
                     const cls = cell && cell.value !== null ? (cell.value > 0 ? 'val-pos' : (cell.value < 0 ? 'val-neg' : '')) : 'val-muted';
@@ -2021,6 +2210,7 @@
           </div>
           <div class="legend-inline">
             ${funds.map((f, i) => `<span><i style="background:${PALETTE[i % PALETTE.length]}"></i>${esc(f.ticker)}</span>`).join('')}
+            ${benchObj && benchObj.seriesType !== 'annual_rate' && benchObj.series ? `<span><i style="background:transparent;border-top:2px dashed #475569;height:0;width:12px;border-radius:0"></i>BM (${esc(benchObj.ticker)})</span>` : ''}
           </div>
         </div>
         <div class="rolling-grid">
@@ -2367,6 +2557,8 @@
     // 5. 渲染所有 SVG 图表（Total Return 加入 Benchmark 与 Risk-Free 参照线）
     const cumSeries = funds.map(f => ({
       ticker: f.ticker,
+      label: getCoreFundLabel(f, funds, 28),
+      fullLabel: `${f.name} (${f.ticker})`,
       values: mainWin.dates.map(d => E.getSeriesValueAt(f.series, d))
     }));
     if (mainWin.dates.length >= 2 && benchObj && benchObj.seriesType !== 'annual_rate' && benchObj.series && benchObj.series.dates && benchObj.series.dates.length >= 2) {
@@ -2419,7 +2611,7 @@
             annVol = Math.sqrt(v) * Math.sqrt(252);
           }
           if (annVol !== null && Number.isFinite(cagr) && Number.isFinite(annVol)) {
-            scatterPts.push({ ticker: f.ticker, cagr, vol: annVol, colorIndex: idx });
+            scatterPts.push({ ticker: f.ticker, label: getCoreFundLabel(f, funds, 24), fullLabel: `${f.name} (${f.ticker})`, cagr, vol: annVol, colorIndex: idx });
           }
         }
       });
@@ -2455,26 +2647,37 @@
 
     safeRender('Scatter', () => C.renderRiskReturnScatter(document.getElementById('chartScatter'), scatterPts, PALETTE));
 
-    // 年度回报柱形图
-    const annualData = E.computeAnnualReturnsInWindow(funds, mainWin.dates);
+    // 年度回报柱形图（含基准对比 + 基金核心名称标签）
+    const annualData = E.computeAnnualReturnsInWindow(funds, mainWin.dates, benchObj);
+    if (annualData && Array.isArray(annualData.series)) {
+      annualData.series.forEach(s => {
+        if (!s.isBenchmark) {
+          const fObj = funds.find(f => f.id === s.id);
+          s.label = fObj ? getCoreFundLabel(fObj, funds, 30) : s.ticker;
+          s.fullLabel = fObj ? `${fObj.name} (${fObj.ticker})` : s.ticker;
+        }
+      });
+    }
     safeRender('Annual', () => C.renderAnnualBarChart(document.getElementById('chartAnnual'), annualData, PALETTE));
 
-    // Rolling Analysis (1Y / 3Y / 5Y)
+    // Rolling Analysis (1Y / 3Y / 5Y) — Rolling Return & Volatility include Benchmark; Sharpe & Beta remain fund-only
     const activeRoll = ROLLING_OPTIONS.find(r => r.key === (STATE.rollingWindow || '1Y')) || ROLLING_OPTIONS[0];
     const rollData = mainWin.startDate ? E.computeRollingMetricsInWindow(funds, mainWin.startDate, mainWin.endDate, activeRoll.months, benchObj, rfConfig) : [];
-    safeRender('RollRet', () => C.renderRollingLineChart(document.getElementById('chartRollRet'), rollData, PALETTE, { kind: 'return', windowMonths: activeRoll.months }));
-    safeRender('RollVol', () => C.renderRollingLineChart(document.getElementById('chartRollVol'), rollData, PALETTE, { kind: 'vol', windowMonths: activeRoll.months }));
+    const benchRoll = mainWin.startDate ? E.computeBenchmarkRollingInWindow(benchObj, mainWin.startDate, mainWin.endDate, activeRoll.months) : null;
+    const rollDataWithBench = benchRoll ? rollData.concat([benchRoll]) : rollData;
+    safeRender('RollRet', () => C.renderRollingLineChart(document.getElementById('chartRollRet'), rollDataWithBench, PALETTE, { kind: 'return', windowMonths: activeRoll.months }));
+    safeRender('RollVol', () => C.renderRollingLineChart(document.getElementById('chartRollVol'), rollDataWithBench, PALETTE, { kind: 'vol', windowMonths: activeRoll.months }));
     safeRender('RollSharpe', () => C.renderRollingLineChart(document.getElementById('chartRollSharpe'), rollData, PALETTE, { kind: 'sharpe', windowMonths: activeRoll.months }));
     safeRender('RollBeta', () => C.renderRollingLineChart(document.getElementById('chartRollBeta'), rollData, PALETTE, { kind: 'beta', windowMonths: activeRoll.months }));
 
     // 月度五视图（绝对收益 + 超额收益）
     safeRender('MonthlyViews', () => renderMonthlyViews(funds, mainWin, benchObj));
 
-    // 回撤分析（历史水下回撤图 + 前 5 大回撤表）
-    safeRender('DrawdownViews', () => renderDrawdownViews(funds));
+    // 回撤分析（历史水下回撤图 + 前 5 大回撤表，含基准对比）
+    safeRender('DrawdownViews', () => renderDrawdownViews(funds, benchObj));
 
-    // Stress Scenarios 分组柱状图
-    safeRender('StressBar', () => C.renderStressBarChart(document.getElementById('chartStress'), stressDisplayRows, funds, PALETTE, stressMetricKey));
+    // Stress Scenarios 分组柱状图（含基准柱）
+    safeRender('StressBar', () => C.renderStressBarChart(document.getElementById('chartStress'), stressDisplayRows, funds, PALETTE, stressMetricKey, benchObj));
 
     TRANSIENT.exportData = {
       funds, commonAsOf, mainWin, cumSeries, scatterPts, fixedTable, annualData, rollData, activeRoll, benchObj, stressData, scorecard
@@ -2737,7 +2940,7 @@
     }
   }
 
-  function renderDrawdownViews(funds) {
+  function renderDrawdownViews(funds, benchObj) {
     const dFund = funds.find(f => f.id === STATE.drawdownFundId) || funds[0];
     const chartWrap = document.getElementById('chartDrawdown');
     const top5Wrap = document.getElementById('drawdownTop5Wrap');
@@ -2757,14 +2960,20 @@
     }
 
     const ddData = E.computeDrawdownAnalysis(dFund.series, ddStart, ddEnd);
+    let benchDd = null;
+    const benchTicker = (benchObj && benchObj.ticker) ? `BM (${benchObj.ticker})` : 'Benchmark';
+    if (benchObj && benchObj.seriesType !== 'annual_rate' && benchObj.series && benchObj.series.dates && benchObj.series.dates.length >= 2) {
+      benchDd = E.computeDrawdownAnalysis(benchObj.series, ddStart, ddEnd);
+    }
     if (TRANSIENT.exportData) {
-      TRANSIENT.exportData.drawdownData = { fund: dFund, period: ddPeriod, data: ddData };
+      TRANSIENT.exportData.drawdownData = { fund: dFund, period: ddPeriod, data: ddData, benchDd };
     }
 
-    C.renderDrawdownChart(chartWrap, ddData, { ticker: dFund.ticker });
+    C.renderDrawdownChart(chartWrap, ddData, { ticker: dFund.ticker, benchDd, benchTicker });
 
     if (top5Wrap) {
       const top5 = ddData.top5 || [];
+      const bmMaxEp = (benchDd && benchDd.top5 && benchDd.top5.length > 0) ? benchDd.top5[0] : null;
       if (top5.length === 0) {
         top5Wrap.innerHTML = '<div class="chart-empty">No negative drawdown events in the selected window.</div>';
       } else {
@@ -2793,6 +3002,22 @@
             <td>${t2r}</td>
           </tr>`;
         });
+        if (bmMaxEp) {
+          const bRecHtml = bmMaxEp.isUnrecovered
+            ? `<span class="dd-unrec">Unrecovered</span>`
+            : esc(bmMaxEp.recoveryDate);
+          const bp2t = bmMaxEp.peakToTroughDays !== null ? `${bmMaxEp.peakToTroughDays}` : '—';
+          const bt2r = bmMaxEp.troughToRecoveryDays !== null ? `${bmMaxEp.troughToRecoveryDays}` : '—';
+          html += `<tr class="ref-summary-row" title="${esc(benchTicker)} Worst Drawdown in Window">
+            <td style="font-weight:700;color:#475569">BM</td>
+            <td class="val-neg"><b>${C.fmtPct(bmMaxEp.depth, 2)}</b></td>
+            <td>${esc(bmMaxEp.peakDate)}</td>
+            <td>${esc(bmMaxEp.troughDate)}</td>
+            <td>${bRecHtml}</td>
+            <td>${bp2t}</td>
+            <td>${bt2r}</td>
+          </tr>`;
+        }
         html += '</tbody></table>';
         top5Wrap.innerHTML = html;
         fitTableFontToWidth(top5Wrap.querySelector('.dd-table'), top5Wrap, 9.5, 12);
@@ -3188,19 +3413,10 @@
 
         if (kind === 'fundFacts') {
           const headers = FUND_INFO_FIELDS.map(fd => fd.label);
-          const rows = flist.map(f => {
-            const off = f.meta && f.meta.official ? f.meta.official : null;
-            const custom = f.meta && f.meta.fields ? f.meta.fields : null;
-            return FUND_INFO_FIELDS.map(fd => {
-              if (fd.key === 'latestClose') return getLatestCloseInfo(f).display;
-              const rec = (off && off.fields[fd.key]) ? off.fields[fd.key] : (custom && custom[fd.key] ? custom[fd.key] : null);
-              let v = rec && rec.value ? rec.value : '';
-              if (!v && fd.key === 'name') v = f.name;
-              if (!v && fd.key === 'ticker') v = f.ticker;
-              if (!v && fd.key === 'shareInceptionDate' && f.series && f.series.dates && f.series.dates.length) v = f.series.dates[0];
-              return String(v).replace(/\n/g, ' / ');
-            });
-          });
+          const rows = flist.map(f => FUND_INFO_FIELDS.map(fd => {
+            const v = getFundFactDisplayValue(f, fd.key);
+            return v === '—' ? '' : String(v).replace(/\n/g, ' / ');
+          }));
           downloadCsvRows(headers, rows, `Fund_Facts_${tag}.csv`);
         } else if (kind === 'totalReturn') {
           const mw = ex.mainWin;
@@ -3615,7 +3831,7 @@
         openModal(`字段溯源：${fund.ticker} · ${fDef.label}`, `
           <table class="modal-kv">
             <tr><th>基金</th><td>${esc(fund.ticker)}（${fund.isImported ? '用户导入记录，不继承官方未核实身份' : '内置官方资料底库'}）</td></tr>
-            <tr><th>字段值</th><td><b>${escMultiline(rec && rec.value ? rec.value : (fKey === 'shareInceptionDate' && fund.series && fund.series.dates && fund.series.dates.length ? fund.series.dates[0] : (fund.isImported && fKey === 'name' ? fund.name : (fund.isImported && fKey === 'ticker' ? fund.ticker : '—'))))}</b></td></tr>
+            <tr><th>字段值</th><td><b>${escMultiline(getFundFactDisplayValue(fund, fKey))}</b></td></tr>
             <tr><th>官方来源</th><td>${esc(rec ? rec.source : (fund.isImported ? fund.source : '未核实'))}</td></tr>
             <tr><th>核验日期</th><td>${esc(rec ? rec.asOf : (fund.isImported ? fund.asOf : '—'))}</td></tr>
             <tr><th>币种</th><td>${esc(rec ? (rec.currency || '—') : fund.currency)}</td></tr>

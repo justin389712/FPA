@@ -610,7 +610,7 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; color: var(--text); }
 .monthly-hm-2col .heatmap-table thead th {
   position: sticky; top: 0; z-index: 2; background: var(--surface-sub);
 }
-.monthly-2col { display: grid; grid-template-columns: 1.25fr 1fr; gap: 12px; align-items: stretch; margin-top: 12px; }
+.monthly-2col { display: grid; grid-template-columns: 1.6fr 1fr; gap: 12px; align-items: stretch; margin-top: 12px; }
 .monthly-2col .subcard { display: flex; flex-direction: column; height: 100%; min-width: 0; }
 .monthly-2col .subcard > .subcard-head { flex: 0 0 auto; }
 .monthly-2col .subcard > :not(.subcard-head) {
@@ -711,20 +711,23 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; color: var(--text); }
 .scorecard-table { width: 100%; table-layout: fixed; font-size: clamp(11px, 0.9vw, 12.5px); }
 .data-table.scorecard-table th, .data-table.scorecard-table td { text-align: center; padding: 7px 5px; vertical-align: middle; font-size: inherit; }
 .data-table.scorecard-table th { white-space: normal; line-height: 1.22; font-size: 0.9em; }
-.data-table.scorecard-table .sc-col-fund { text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.scorecard-table th:nth-child(1), .scorecard-table td:nth-child(1) { width: 5.5%; }
-.scorecard-table th:nth-child(2), .scorecard-table td:nth-child(2) { width: 17.5%; }
-.scorecard-table th:nth-child(3), .scorecard-table td:nth-child(3) { width: 12.5%; }
-.scorecard-table th:nth-child(4), .scorecard-table td:nth-child(4) { width: 8.5%; }
-.scorecard-table th:nth-child(5), .scorecard-table td:nth-child(5) { width: 9.2%; }
-.scorecard-table th:nth-child(6), .scorecard-table td:nth-child(6) { width: 9.2%; }
-.scorecard-table th:nth-child(7), .scorecard-table td:nth-child(7) { width: 9.2%; }
-.scorecard-table th:nth-child(8), .scorecard-table td:nth-child(8) { width: 9.2%; }
-.scorecard-table th:nth-child(9), .scorecard-table td:nth-child(9) { width: 9.2%; }
-.scorecard-table th:nth-child(10), .scorecard-table td:nth-child(10) { width: 10%; }
+.data-table.scorecard-table .sc-col-fund { text-align: left; vertical-align: middle; white-space: normal; overflow: hidden; }
+.scorecard-table th:nth-child(1), .scorecard-table td:nth-child(1) { width: 5.2%; }
+.scorecard-table th:nth-child(2), .scorecard-table td:nth-child(2) { width: 21.0%; }
+.scorecard-table th:nth-child(3), .scorecard-table td:nth-child(3) { width: 11.8%; }
+.scorecard-table th:nth-child(4), .scorecard-table td:nth-child(4) { width: 8.2%; }
+.scorecard-table th:nth-child(5), .scorecard-table td:nth-child(5) { width: 8.7%; }
+.scorecard-table th:nth-child(6), .scorecard-table td:nth-child(6) { width: 8.7%; }
+.scorecard-table th:nth-child(7), .scorecard-table td:nth-child(7) { width: 8.7%; }
+.scorecard-table th:nth-child(8), .scorecard-table td:nth-child(8) { width: 8.7%; }
+.scorecard-table th:nth-child(9), .scorecard-table td:nth-child(9) { width: 8.7%; }
+.scorecard-table th:nth-child(10), .scorecard-table td:nth-child(10) { width: 10.3%; }
 .sc-rank { font-weight: 700; color: var(--text-sub); font-variant-numeric: tabular-nums; }
+.sc-fund-line1 { display: flex; align-items: center; gap: 5px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sc-fund-line1 .dot { margin-right: 0; flex-shrink: 0; }
+.sc-fund-line2 { margin-top: 2px; padding-left: 13px; font-size: 11px; color: var(--text-muted); font-weight: 400; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sc-fund-sub { margin-left: 6px; font-size: 11px; color: var(--text-muted); font-weight: 400; }
-.sc-stars { display: inline-flex; align-items: center; gap: 1px; vertical-align: middle; }
+.sc-stars { display: inline-flex; align-items: center; justify-content: center; gap: 1px; vertical-align: middle; }
 .sc-star-num { margin-left: 4px; font-size: 11px; font-weight: 600; color: var(--text-sub); font-variant-numeric: tabular-nums; }
 .sc-overall-pill {
   display: inline-block; min-width: 44px; padding: 2px 8px; border-radius: 99px;

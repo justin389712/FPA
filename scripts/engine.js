@@ -1559,7 +1559,7 @@
   // ==========================================================================
   // 年度回报与 12/36 个月滚动分析（严格落在主图选区内，不借用区间外观察）
   // ==========================================================================
-  function computeAnnualReturnsInWindow(funds, commonDates) {
+  function computeAnnualReturnsInWindow(funds, commonDates, benchObj) {
     if (!commonDates || commonDates.length < 2) return { years: [], series: [] };
     // 按年份划分 commonDates
     const byYear = new Map();
@@ -1602,6 +1602,25 @@
       });
       return { id: fund.id, ticker: fund.ticker, values: vals };
     });
+    if (benchObj && benchObj.seriesType !== 'annual_rate' && benchObj.series && benchObj.series.dates && benchObj.series.dates.length >= 2) {
+      const bmVals = yearMeta.map(ym => {
+        if (ym.baseDt >= ym.endDt) return null;
+        const p0 = getSeriesValueAt(benchObj.series, ym.baseDt);
+        const p1 = getSeriesValueAt(benchObj.series, ym.endDt);
+        if (!p0 || !p1 || p0 <= 0) return null;
+        return p1 / p0 - 1;
+      });
+      if (bmVals.some(v => v !== null && Number.isFinite(v))) {
+        series.push({
+          id: '__REF_BM__',
+          ticker: `BM (${benchObj.ticker})`,
+          label: `BM (${benchObj.ticker})`,
+          values: bmVals,
+          isBenchmark: true,
+          color: '#475569'
+        });
+      }
+    }
     return { years: yearMeta, series };
   }
 
@@ -1829,6 +1848,56 @@
       });
     }
     return out;
+  }
+
+  function computeBenchmarkRollingInWindow(benchObj, windowStart, windowEnd, windowMonths) {
+    if (!benchObj || benchObj.seriesType === 'annual_rate' || !benchObj.series || !benchObj.series.dates || benchObj.series.dates.length < 2) {
+      return null;
+    }
+    const SQRT_12 = Math.sqrt(12);
+    const mRes = extractCompleteMonthsFromPrice(benchObj.series, windowStart, windowEnd);
+    const months = mRes.months || [];
+    const retPoints = [];
+    const volPoints = [];
+    let posCount = 0;
+    if (months.length >= windowMonths) {
+      for (let i = windowMonths - 1; i < months.length; i++) {
+        const slice = months.slice(i - windowMonths + 1, i + 1);
+        let contiguous = true;
+        for (let k = 1; k < slice.length; k++) {
+          if (slice[k].ym !== nextYearMonth(slice[k - 1].ym)) {
+            contiguous = false;
+            break;
+          }
+        }
+        if (!contiguous) continue;
+        const winStartDt = slice[0].startDate;
+        const winEndDt = slice[slice.length - 1].endDate;
+        const ymEnd = slice[slice.length - 1].ym;
+        const startVal = slice[0].startVal;
+        const endVal = slice[slice.length - 1].endVal;
+        const calDays = diffCalendarDays(winStartDt, winEndDt);
+        const annRet = Math.pow(endVal / startVal, CALENDAR_DAYS_PER_YEAR / calDays) - 1;
+        if (annRet > 0) posCount++;
+        retPoints.push({ date: winEndDt, ym: ymEnd, value: annRet });
+        const mSd = sampleStd(slice.map(m => m.ret));
+        if (mSd !== null) volPoints.push({ date: winEndDt, ym: ymEnd, value: mSd * SQRT_12 });
+      }
+    }
+    if (retPoints.length < 2 && volPoints.length < 2) return null;
+    return {
+      id: '__REF_BM__',
+      ticker: `BM (${benchObj.ticker})`,
+      isBenchmark: true,
+      color: '#475569',
+      retPoints,
+      volPoints,
+      sharpePoints: [],
+      betaPoints: [],
+      posWindows: posCount,
+      totalWindows: retPoints.length,
+      posRatio: retPoints.length > 0 ? posCount / retPoints.length : null
+    };
   }
 
   // ==========================================================================
@@ -2266,6 +2335,7 @@
     DEFAULT_SCORECARD_WEIGHTS,
     computeFundScorecard,
     computeRollingMetricsInWindow,
+    computeBenchmarkRollingInWindow,
     STRESS_SCENARIOS,
     computeStressScenarios,
     buildRiskMatrixCsv

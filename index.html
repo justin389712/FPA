@@ -4882,7 +4882,7 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
       dashed: Boolean(s.isBenchmark)
     }));
     const rollLeg = isRet ? { rows: [], totalH: 0 } : layoutBottomLegend(rollLegItems, W - 48 - 18, 10.5);
-    const baseH = isRet ? 255 : 262;
+    const baseH = isRet ? 255 : (isVol ? 345 : 262);
     const H = baseH + (isRet ? 0 : (12 + rollLeg.totalH));
     const pad = { top: 14, right: 18, bottom: isRet ? 26 : (40 + rollLeg.totalH), left: 48 };
     const plotW = W - pad.left - pad.right;
@@ -6237,8 +6237,85 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
     const origH = vb[3] || 340;
     const titlePad = titleText ? 34 : 12;
     const padX = 16, padB = 14;
+
+    // If host contains a Rolling Pos. Per. table above the SVG, render it as native SVG above the chart
+    let posTableSvg = '';
+    let tblOffset = 0;
+    const posTbl = host.querySelector('.roll-pos-table');
+    if (posTbl) {
+      const escXml = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      const ths = Array.from(posTbl.querySelectorAll('thead th'));
+      const bodyRows = Array.from(posTbl.querySelectorAll('tbody tr')).map(tr => Array.from(tr.querySelectorAll('td')).map(td => td.textContent.trim()));
+      const nDataCols = Math.max(0, ths.length - 1);
+      if (nDataCols > 0) {
+        const tblW = origW;
+        const firstColW = Math.min(110, Math.max(82, tblW * 0.16));
+        const dataColW = (tblW - firstColW) / nDataCols;
+        const hdrH = 34;
+        const rowH = 22;
+        const totalTblH = hdrH + bodyRows.length * rowH;
+        const hdrFs = nDataCols <= 5 ? 10 : (nDataCols <= 7 ? 9 : 8);
+        const cellFs = nDataCols <= 6 ? 10 : 9;
+        const ff = '"Microsoft YaHei", "微软雅黑", sans-serif';
+        let tParts = [];
+        // Table frame + header background
+        tParts.push(`<rect x="0" y="0" width="${tblW}" height="${totalTblH}" rx="6" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>`);
+        tParts.push(`<rect x="0.5" y="0.5" width="${tblW - 1}" height="${hdrH - 0.5}" rx="5.5" fill="#f8fafc"/>`);
+        tParts.push(`<line x1="0" y1="${hdrH}" x2="${tblW}" y2="${hdrH}" stroke="#e2e8f0" stroke-width="1"/>`);
+        // Vertical dividers
+        for (let ci = 0; ci < nDataCols; ci++) {
+          const vx = firstColW + ci * dataColW;
+          tParts.push(`<line x1="${vx.toFixed(1)}" y1="0" x2="${vx.toFixed(1)}" y2="${totalTblH}" stroke="#f1f5f9" stroke-width="1"/>`);
+        }
+        // Header Col 0 (Total: XX, left-aligned)
+        const cornerTxt = ths[0] ? ths[0].textContent.trim() : '';
+        tParts.push(`<text x="8" y="${(hdrH / 2 + 3.5).toFixed(1)}" font-family='${ff}' font-size="${hdrFs}" font-weight="600" fill="#000000">${escXml(cornerTxt)}</text>`);
+        // Header Fund / BM columns
+        for (let ci = 0; ci < nDataCols; ci++) {
+          const th = ths[ci + 1];
+          const cx = firstColW + (ci + 0.5) * dataColW;
+          const isBm = th.classList.contains('roll-th-bm');
+          const iconEl = th.querySelector('i');
+          if (isBm) {
+            const bmLine1 = (th.querySelector('.roll-th-inner span') || {}).textContent || 'BM';
+            const bmLine2 = (th.querySelector('.roll-bm-sub') || {}).textContent || '';
+            const strokeCol = iconEl ? (iconEl.style.borderTopColor || '#334155') : '#334155';
+            const line1Y = bmLine2 ? 13 : (hdrH / 2 + 3.5);
+            tParts.push(`<line x1="${(cx - 17).toFixed(1)}" y1="${(line1Y - 3.2).toFixed(1)}" x2="${(cx - 6).toFixed(1)}" y2="${(line1Y - 3.2).toFixed(1)}" stroke="${escXml(strokeCol)}" stroke-width="2" stroke-dasharray="3,2"/>`);
+            tParts.push(`<text x="${(cx - 3).toFixed(1)}" y="${line1Y.toFixed(1)}" font-family='${ff}' font-size="${hdrFs}" font-weight="600" fill="#000000">${escXml(bmLine1.trim())}</text>`);
+            if (bmLine2) {
+              tParts.push(`<text x="${cx.toFixed(1)}" y="26.5" text-anchor="middle" font-family='${ff}' font-size="${Math.max(8, hdrFs - 1)}" fill="#000000">${escXml(bmLine2.trim())}</text>`);
+            }
+          } else {
+            const dotCol = iconEl ? (iconEl.style.backgroundColor || iconEl.style.background || '#2563eb') : '#2563eb';
+            const nm = (th.querySelector('.roll-th-name') || th).textContent.trim();
+            tParts.push(`<circle cx="${cx.toFixed(1)}" cy="10.5" r="3.6" fill="${escXml(dotCol)}"/>`);
+            tParts.push(`<text x="${cx.toFixed(1)}" y="26.5" text-anchor="middle" font-family='${ff}' font-size="${hdrFs}" font-weight="600" fill="#000000">${escXml(nm)}</text>`);
+          }
+        }
+        // Body rows (Pos. Months, Pos. %)
+        bodyRows.forEach((cells, ri) => {
+          const ry = hdrH + ri * rowH;
+          if (ri > 0) {
+            tParts.push(`<line x1="0" y1="${ry}" x2="${tblW}" y2="${ry}" stroke="#f1f5f9" stroke-width="1"/>`);
+          }
+          const ty = ry + rowH / 2 + 3.5;
+          if (cells[0]) {
+            tParts.push(`<text x="8" y="${ty.toFixed(1)}" font-family='${ff}' font-size="${cellFs}" font-weight="500" fill="#000000">${escXml(cells[0])}</text>`);
+          }
+          for (let ci = 0; ci < nDataCols; ci++) {
+            const cx = firstColW + (ci + 0.5) * dataColW;
+            const val = cells[ci + 1] || '—';
+            tParts.push(`<text x="${cx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="middle" font-family='${ff}' font-size="${cellFs}" fill="#000000">${escXml(val)}</text>`);
+          }
+        });
+        posTableSvg = `<g transform="translate(${padX}, ${titlePad})">${tParts.join('')}</g>`;
+        tblOffset = totalTblH + 10;
+      }
+    }
+
     const outW = origW + padX * 2;
-    const outH = origH + titlePad + padB;
+    const outH = origH + titlePad + tblOffset + padB;
 
     const clone = svgEl.cloneNode(true);
     clone.querySelectorAll('text').forEach(t => {
@@ -6273,7 +6350,7 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
     const wrappedSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${outW}" height="${outH}" viewBox="0 0 ${outW} ${outH}">`
       + `<rect width="100%" height="100%" fill="#ffffff"/>`
       + (safeTitle ? `<text x="${padX}" y="23" font-family='"Microsoft YaHei", "微软雅黑", sans-serif' font-size="14" font-weight="700" fill="${vars['--text']}">${safeTitle}</text>` : '')
-      + `<g transform="translate(${padX}, ${titlePad})">${innerContent}</g></svg>`;
+      + posTableSvg + `<g transform="translate(${padX}, ${titlePad + tblOffset})">${innerContent}</g></svg>`;
 
     const scale = 2;
     const svgBlob = new Blob([wrappedSvg], { type: 'image/svg+xml;charset=utf-8' });

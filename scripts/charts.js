@@ -719,7 +719,7 @@
       dashed: Boolean(s.isBenchmark)
     }));
     const rollLeg = isRet ? { rows: [], totalH: 0 } : layoutBottomLegend(rollLegItems, W - 48 - 18, 10.5);
-    const baseH = isRet ? 255 : 262;
+    const baseH = isRet ? 255 : (isVol ? 345 : 262);
     const H = baseH + (isRet ? 0 : (12 + rollLeg.totalH));
     const pad = { top: 14, right: 18, bottom: isRet ? 26 : (40 + rollLeg.totalH), left: 48 };
     const plotW = W - pad.left - pad.right;

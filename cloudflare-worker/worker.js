@@ -993,8 +993,8 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, '');
     try {
-      if (path === '' || path === '/api/health') {
-        return jsonResp(200, { ok: true, service: 'fund-analysis-cloud-proxy', version: '2.4', sources: ['yahoo', 'ft', 'eastmoney', 'kenfrench', 'openfigi'] });
+      if (path === '' || path === '/health' || path === '/api/health') {
+        return jsonResp(200, { ok: true, service: 'fund-analysis-cloud-proxy', version: '2.5', sources: ['yahoo', 'ft', 'eastmoney', 'kenfrench', 'openfigi'] });
       }
       if (path === '/api/openfigi/lookup') {
         const raw = (url.searchParams.get('ids') || url.searchParams.get('isins') || url.searchParams.get('isin') || '').trim();

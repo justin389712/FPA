@@ -745,7 +745,8 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; color: var(--text); }
   .import-bar-3 { grid-template-columns: 1fr !important; }
   .date-range-inline { width: 100%; flex-wrap: wrap; gap: 6px; }
   .date-range-inline input[type="date"] { flex: 1 1 120px; }
-  input, select, textarea { font-size: 16px !important; }
+  input, select, textarea { font-size: 13px !important; }
+  .inline-date-range .input-date { font-size: 12px !important; width: auto !important; min-width: 112px; padding: 4px 6px; }
   .btn { min-height: 38px; }
   .risk-table .col-metric { min-width: 165px; max-width: 205px; }
   .m-row-flex { flex-direction: column; align-items: flex-start; gap: 2px; }
@@ -913,6 +914,28 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
   .info-table-transposed .col-sticky-left { max-width: 118px; font-size: 11.5px; }
   .zoom-box { width: 98vw; height: 90dvh; border-radius: 8px; }
   .modal-box { max-height: 88dvh; }
+}
+
+
+
+.info-table-transposed thead th { text-align: center; vertical-align: middle; }
+.info-table-transposed th.ff-col-accInc { white-space: nowrap; min-width: 74px; }
+.info-table-transposed th.ff-col-fundInceptionDate { white-space: nowrap; min-width: 108px; }
+.info-table-transposed th.ff-col-shareInceptionDate { min-width: 108px; }
+
+.mgr-grid {
+  display: grid;
+  grid-template-columns: max-content max-content;
+  column-gap: 10px;
+  row-gap: 2px;
+  align-items: baseline;
+  text-align: left;
+}
+.mgr-name { white-space: nowrap; text-align: left; }
+.mgr-date { white-space: nowrap; text-align: left; font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) {
+  .mgr-grid { column-gap: 8px; font-size: 12px; }
+  .mgr-name { white-space: normal; }
 }
 
 /* Mobile Settings & Import Overflow Fix v3 — Prevents Grid/Select Right-Edge Clipping on iPhone/Android */
@@ -6019,6 +6042,24 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
     return getCoreFundLabel(fund, allFunds, maxLen);
   }
 
+  function formatFundFactCellHtml(fieldKey, val) {
+    if (fieldKey === 'manager' && val && val !== '—') {
+      const s = String(val).trim();
+      const re = /([^\d\n,;]+?)\s+(\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\s+\d{4}|\d{4}-\d{2}-\d{2})/gi;
+      const pairs = [];
+      let m;
+      while ((m = re.exec(s)) !== null) {
+        const nm = m[1].replace(/^[,;\s·•-]+|[,;\s·•-]+$/g, '').trim();
+        const dt = m[2].trim();
+        if (nm && dt) pairs.push([nm, dt]);
+      }
+      if (pairs.length >= 1) {
+        return `<div class="mgr-grid">${pairs.map(([nm, dt]) => `<span class="mgr-name">${esc(nm)}</span><span class="mgr-date">${esc(dt)}</span>`).join('')}</div>`;
+      }
+    }
+    return escMultiline(val);
+  }
+
   // Unified Fund Facts field value resolver (table, mobile cards, provenance modal, CSV)
   function getFundFactDisplayValue(f, fieldKey) {
     if (fieldKey === 'latestClose') return getLatestCloseInfo(f).display;
@@ -7104,8 +7145,9 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
   let RUNTIME_CLOUD_API_URL = '';
 
   function normalizeApiBase(raw) {
-    const s = String(raw || '').trim().replace(/\/+$/, '');
+    let s = String(raw || '').trim().replace(/\/+$/, '');
     if (!s || !/^https?:\/\//i.test(s)) return '';
+    s = s.replace(/\/api\/health$/i, '').replace(/\/health$/i, '').replace(/\/api$/i, '').replace(/\/+$/, '');
     return s;
   }
 
@@ -7927,7 +7969,7 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
                 <dl class="info-dl">
                   ${FUND_INFO_FIELDS.map(fd => {
                     const val = getFundFactDisplayValue(f, fd.key);
-                    return `<div class="info-dl-row clickable" data-info-fund="${esc(f.id)}" data-info-field="${fd.key}"><dt>${fd.label}</dt><dd>${escMultiline(val)}</dd></div>`;
+                    return `<div class="info-dl-row clickable" data-info-fund="${esc(f.id)}" data-info-field="${fd.key}"><dt>${fd.label}</dt><dd>${formatFundFactCellHtml(fd.key, val)}</dd></div>`;
                   }).join('')}
                 </dl>
               </div>
@@ -7939,7 +7981,7 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
             <thead>
               <tr>
                 <th class="col-sticky-left">BBG Ticker</th>
-                ${FUND_INFO_FIELDS.filter(fd => fd.key !== 'ticker').map(fd => `<th>${fd.label}</th>`).join('')}
+                ${FUND_INFO_FIELDS.filter(fd => fd.key !== 'ticker').map(fd => `<th class="ff-col-${fd.key}">${fd.label}</th>`).join('')}
               </tr>
             </thead>
             <tbody>
@@ -7951,8 +7993,8 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
                     </td>
                     ${FUND_INFO_FIELDS.filter(fd => fd.key !== 'ticker').map(fd => {
                       const val = getFundFactDisplayValue(f, fd.key);
-                      const noWrap = (fd.key === 'aum' || fd.key === 'latestClose' || fd.key === 'currency' || fd.key === 'accInc' || fd.key === 'shareClass') ? ' style="white-space:nowrap"' : '';
-                      return `<td class="clickable ${val === '—' ? 'val-muted' : ''}"${noWrap} data-info-fund="${esc(f.id)}" data-info-field="${fd.key}">${escMultiline(val)}</td>`;
+                      const noWrap = (fd.key === 'aum' || fd.key === 'latestClose' || fd.key === 'currency' || fd.key === 'accInc' || fd.key === 'shareClass' || fd.key === 'fundInceptionDate' || fd.key === 'shareInceptionDate') ? ' style="white-space:nowrap"' : '';
+                      return `<td class="clickable ${val === '—' ? 'val-muted' : ''}"${noWrap} data-info-fund="${esc(f.id)}" data-info-field="${fd.key}">${formatFundFactCellHtml(fd.key, val)}</td>`;
                     }).join('')}
                   </tr>
                 `;
@@ -9168,7 +9210,7 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
           btnSaveCloud.disabled = true;
           btnSaveCloud.textContent = 'Testing...';
           try {
-            const r = await fetch(norm + '/health', { cache: 'no-store' });
+            const r = await fetch(norm + '/api/health', { cache: 'no-store' });
             const j = await r.json();
             if (!r.ok || !j || !j.ok) throw new Error('Health check failed');
             RUNTIME_CLOUD_API_URL = norm;

@@ -1172,7 +1172,8 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; color: var(--text); }
   .import-bar-3 { grid-template-columns: 1fr !important; }
   .date-range-inline { width: 100%; flex-wrap: wrap; gap: 6px; }
   .date-range-inline input[type="date"] { flex: 1 1 120px; }
-  input, select, textarea { font-size: 16px !important; }
+  input, select, textarea { font-size: 13px !important; }
+  .inline-date-range .input-date { font-size: 12px !important; width: auto !important; min-width: 112px; padding: 4px 6px; }
   .btn { min-height: 38px; }
   .risk-table .col-metric { min-width: 165px; max-width: 205px; }
   .m-row-flex { flex-direction: column; align-items: flex-start; gap: 2px; }
@@ -1340,6 +1341,28 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
   .info-table-transposed .col-sticky-left { max-width: 118px; font-size: 11.5px; }
   .zoom-box { width: 98vw; height: 90dvh; border-radius: 8px; }
   .modal-box { max-height: 88dvh; }
+}
+
+
+
+.info-table-transposed thead th { text-align: center; vertical-align: middle; }
+.info-table-transposed th.ff-col-accInc { white-space: nowrap; min-width: 74px; }
+.info-table-transposed th.ff-col-fundInceptionDate { white-space: nowrap; min-width: 108px; }
+.info-table-transposed th.ff-col-shareInceptionDate { min-width: 108px; }
+
+.mgr-grid {
+  display: grid;
+  grid-template-columns: max-content max-content;
+  column-gap: 10px;
+  row-gap: 2px;
+  align-items: baseline;
+  text-align: left;
+}
+.mgr-name { white-space: nowrap; text-align: left; }
+.mgr-date { white-space: nowrap; text-align: left; font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) {
+  .mgr-grid { column-gap: 8px; font-size: 12px; }
+  .mgr-name { white-space: normal; }
 }
 
 /* Mobile Settings & Import Overflow Fix v3 — Prevents Grid/Select Right-Edge Clipping on iPhone/Android */

@@ -234,6 +234,24 @@
     return getCoreFundLabel(fund, allFunds, maxLen);
   }
 
+  function formatFundFactCellHtml(fieldKey, val) {
+    if (fieldKey === 'manager' && val && val !== '—') {
+      const s = String(val).trim();
+      const re = /([^\d\n,;]+?)\s+(\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\s+\d{4}|\d{4}-\d{2}-\d{2})/gi;
+      const pairs = [];
+      let m;
+      while ((m = re.exec(s)) !== null) {
+        const nm = m[1].replace(/^[,;\s·•-]+|[,;\s·•-]+$/g, '').trim();
+        const dt = m[2].trim();
+        if (nm && dt) pairs.push([nm, dt]);
+      }
+      if (pairs.length >= 1) {
+        return `<div class="mgr-grid">${pairs.map(([nm, dt]) => `<span class="mgr-name">${esc(nm)}</span><span class="mgr-date">${esc(dt)}</span>`).join('')}</div>`;
+      }
+    }
+    return escMultiline(val);
+  }
+
   // Unified Fund Facts field value resolver (table, mobile cards, provenance modal, CSV)
   function getFundFactDisplayValue(f, fieldKey) {
     if (fieldKey === 'latestClose') return getLatestCloseInfo(f).display;
@@ -1319,8 +1337,9 @@
   let RUNTIME_CLOUD_API_URL = '';
 
   function normalizeApiBase(raw) {
-    const s = String(raw || '').trim().replace(/\/+$/, '');
+    let s = String(raw || '').trim().replace(/\/+$/, '');
     if (!s || !/^https?:\/\//i.test(s)) return '';
+    s = s.replace(/\/api\/health$/i, '').replace(/\/health$/i, '').replace(/\/api$/i, '').replace(/\/+$/, '');
     return s;
   }
 
@@ -2142,7 +2161,7 @@
                 <dl class="info-dl">
                   ${FUND_INFO_FIELDS.map(fd => {
                     const val = getFundFactDisplayValue(f, fd.key);
-                    return `<div class="info-dl-row clickable" data-info-fund="${esc(f.id)}" data-info-field="${fd.key}"><dt>${fd.label}</dt><dd>${escMultiline(val)}</dd></div>`;
+                    return `<div class="info-dl-row clickable" data-info-fund="${esc(f.id)}" data-info-field="${fd.key}"><dt>${fd.label}</dt><dd>${formatFundFactCellHtml(fd.key, val)}</dd></div>`;
                   }).join('')}
                 </dl>
               </div>
@@ -2154,7 +2173,7 @@
             <thead>
               <tr>
                 <th class="col-sticky-left">BBG Ticker</th>
-                ${FUND_INFO_FIELDS.filter(fd => fd.key !== 'ticker').map(fd => `<th>${fd.label}</th>`).join('')}
+                ${FUND_INFO_FIELDS.filter(fd => fd.key !== 'ticker').map(fd => `<th class="ff-col-${fd.key}">${fd.label}</th>`).join('')}
               </tr>
             </thead>
             <tbody>
@@ -2166,8 +2185,8 @@
                     </td>
                     ${FUND_INFO_FIELDS.filter(fd => fd.key !== 'ticker').map(fd => {
                       const val = getFundFactDisplayValue(f, fd.key);
-                      const noWrap = (fd.key === 'aum' || fd.key === 'latestClose' || fd.key === 'currency' || fd.key === 'accInc' || fd.key === 'shareClass') ? ' style="white-space:nowrap"' : '';
-                      return `<td class="clickable ${val === '—' ? 'val-muted' : ''}"${noWrap} data-info-fund="${esc(f.id)}" data-info-field="${fd.key}">${escMultiline(val)}</td>`;
+                      const noWrap = (fd.key === 'aum' || fd.key === 'latestClose' || fd.key === 'currency' || fd.key === 'accInc' || fd.key === 'shareClass' || fd.key === 'fundInceptionDate' || fd.key === 'shareInceptionDate') ? ' style="white-space:nowrap"' : '';
+                      return `<td class="clickable ${val === '—' ? 'val-muted' : ''}"${noWrap} data-info-fund="${esc(f.id)}" data-info-field="${fd.key}">${formatFundFactCellHtml(fd.key, val)}</td>`;
                     }).join('')}
                   </tr>
                 `;
@@ -3383,7 +3402,7 @@
           btnSaveCloud.disabled = true;
           btnSaveCloud.textContent = 'Testing...';
           try {
-            const r = await fetch(norm + '/health', { cache: 'no-store' });
+            const r = await fetch(norm + '/api/health', { cache: 'no-store' });
             const j = await r.json();
             if (!r.ok || !j || !j.ok) throw new Error('Health check failed');
             RUNTIME_CLOUD_API_URL = norm;

@@ -5022,7 +5022,7 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
         const ratio = s.totalWindows > 0 ? `${((s.posWindows / s.totalWindows) * 100).toFixed(1)}%` : '—';
         return `<td>${ratio}</td>`;
       }).join('');
-      badgesHtml = `<div class="roll-pos-table-wrap"><table class="roll-pos-table">${colgroup}<thead><tr><th class="roll-pos-corner">${esc(totHeader)}</th>${hdrCells}</tr></thead><tbody><tr><td class="roll-pos-rowlbl">Pos. Months</td>${cntCells}</tr><tr><td class="roll-pos-rowlbl">Pos. %</td>${pctCells}</tr></tbody></table></div>`;
+      badgesHtml = `<div class="roll-pos-table-wrap"><table class="roll-pos-table">${colgroup}<thead><tr><th class="roll-pos-corner">${esc(totHeader)}</th>${hdrCells}</tr></thead><tbody><tr><td class="roll-pos-rowlbl">Pos. Per.</td>${cntCells}</tr><tr><td class="roll-pos-rowlbl">Pos. %</td>${pctCells}</tr></tbody></table></div>`;
     }
 
     let svg = `${badgesHtml}<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" class="svg-chart">`;
@@ -6578,7 +6578,7 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
 
   async function handleYahooQueryImport(rawQuery, replaceId, quiet) {
     const q = String(rawQuery || '').trim().toUpperCase();
-    if (!q || !/^[A-Z0-9.^=\-_]{1,18}$/.test(q)) {
+    if (!q || !/^[A-Z0-9.^=\-_: ]{1,24}$/.test(q)) {
       showToast('请输入有效的 Ticker、CUSIP 或 ISIN（最多 18 位字母/数字）。', 'error');
       return;
     }
@@ -6674,7 +6674,7 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
 
   function registerOrReplaceFund(rawTicker, replaceId) {
     const ticker = String(rawTicker || '').trim().toUpperCase();
-    if (!ticker || !/^[A-Z0-9.^=\-_]{1,18}$/.test(ticker)) {
+    if (!ticker || !/^[A-Z0-9.^=\-_: ]{1,24}$/.test(ticker)) {
       showToast('请输入有效的基金代码（字母/数字/点/连字符，最多 18 位）。', 'error');
       return;
     }

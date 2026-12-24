@@ -760,7 +760,7 @@
         const ratio = s.totalWindows > 0 ? `${((s.posWindows / s.totalWindows) * 100).toFixed(1)}%` : '—';
         return `<td>${ratio}</td>`;
       }).join('');
-      badgesHtml = `<div class="roll-pos-table-wrap"><table class="roll-pos-table">${colgroup}<thead><tr><th class="roll-pos-corner">${esc(totHeader)}</th>${hdrCells}</tr></thead><tbody><tr><td class="roll-pos-rowlbl">Pos. Months</td>${cntCells}</tr><tr><td class="roll-pos-rowlbl">Pos. %</td>${pctCells}</tr></tbody></table></div>`;
+      badgesHtml = `<div class="roll-pos-table-wrap"><table class="roll-pos-table">${colgroup}<thead><tr><th class="roll-pos-corner">${esc(totHeader)}</th>${hdrCells}</tr></thead><tbody><tr><td class="roll-pos-rowlbl">Pos. Per.</td>${cntCells}</tr><tr><td class="roll-pos-rowlbl">Pos. %</td>${pctCells}</tr></tbody></table></div>`;
     }
 
     let svg = `${badgesHtml}<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" class="svg-chart">`;

@@ -770,7 +770,7 @@
 
   async function handleYahooQueryImport(rawQuery, replaceId, quiet) {
     const q = String(rawQuery || '').trim().toUpperCase();
-    if (!q || !/^[A-Z0-9.^=\-_]{1,18}$/.test(q)) {
+    if (!q || !/^[A-Z0-9.^=\-_: ]{1,24}$/.test(q)) {
       showToast('请输入有效的 Ticker、CUSIP 或 ISIN（最多 18 位字母/数字）。', 'error');
       return;
     }
@@ -866,7 +866,7 @@
 
   function registerOrReplaceFund(rawTicker, replaceId) {
     const ticker = String(rawTicker || '').trim().toUpperCase();
-    if (!ticker || !/^[A-Z0-9.^=\-_]{1,18}$/.test(ticker)) {
+    if (!ticker || !/^[A-Z0-9.^=\-_: ]{1,24}$/.test(ticker)) {
       showToast('请输入有效的基金代码（字母/数字/点/连字符，最多 18 位）。', 'error');
       return;
     }

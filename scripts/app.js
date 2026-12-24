@@ -2045,7 +2045,7 @@
                 return `
                   <tr>
                     <td class="col-sticky-left clickable" data-info-fund="${esc(f.id)}" data-info-field="ticker" style="white-space:nowrap">
-                      <span class="dot" style="background:${PALETTE[fi % PALETTE.length]}"></span><b>${esc(f.ticker)}</b>
+                      <span class="dot" style="background:${PALETTE[fi % PALETTE.length]}"></span><b>${esc(f.bbgTicker || f.ticker)}</b>
                     </td>
                     ${FUND_INFO_FIELDS.filter(fd => fd.key !== 'ticker').map(fd => {
                       const val = getFundFactDisplayValue(f, fd.key);
@@ -2131,7 +2131,7 @@
                 return `
                   <tr>
                     <td class="sc-rank">${it.rank !== null ? '#' + it.rank : '—'}</td>
-                    <td class="sc-col-fund" title="${esc(it.name)}"><div class="sc-fund-line1"><span class="dot" style="background:${col}"></span><b>${esc(it.ticker)}</b></div><div class="sc-fund-line2">${esc(parseFundNameDetails(it.name, '').coreName || it.name)}</div></td>
+                    <td class="sc-col-fund" title="${esc(it.name)}"><div class="sc-fund-line1"><span class="dot" style="background:${col}"></span><b>${esc(((funds.find(f => f.id === it.id) || {}).bbgTicker) || it.ticker)}</b></div><div class="sc-fund-line2">${esc(parseFundNameDetails(it.name, '').coreName || it.name)}</div></td>
                     <td>${renderStarSvgs(it.stars)}</td>
                     <td><span class="sc-overall-pill ${scOverallBadgeClass(it.overall)}">${ovText}</span></td>
                     ${renderPillarCell(it.pillars.riskAdj, it.tips.riskAdj)}
@@ -2707,6 +2707,10 @@
     // Rolling Analysis (1Y / 3Y / 5Y) — Rolling Return & Volatility include Benchmark; Sharpe & Beta remain fund-only
     const activeRoll = ROLLING_OPTIONS.find(r => r.key === (STATE.rollingWindow || '1Y')) || ROLLING_OPTIONS[0];
     const rollData = mainWin.startDate ? E.computeRollingMetricsInWindow(funds, mainWin.startDate, mainWin.endDate, activeRoll.months, benchObj, rfConfig) : [];
+    rollData.forEach(s => {
+      const fObj = funds.find(f => f.id === s.id);
+      if (fObj) s.label = getChartFundLabel(fObj, funds, 24);
+    });
     const benchRoll = mainWin.startDate ? E.computeBenchmarkRollingInWindow(benchObj, mainWin.startDate, mainWin.endDate, activeRoll.months) : null;
     const rollDataWithBench = benchRoll ? rollData.concat([benchRoll]) : rollData;
     safeRender('RollRet', () => C.renderRollingLineChart(document.getElementById('chartRollRet'), rollDataWithBench, PALETTE, { kind: 'return', windowMonths: activeRoll.months }));
@@ -2721,7 +2725,8 @@
     safeRender('DrawdownViews', () => renderDrawdownViews(funds, benchObj));
 
     // Stress Scenarios 分组柱状图（含基准柱）
-    safeRender('StressBar', () => C.renderStressBarChart(document.getElementById('chartStress'), stressDisplayRows, funds, PALETTE, stressMetricKey, benchObj));
+    const stressFunds = funds.map(f => ({ ...f, chartLabel: getChartFundLabel(f, funds, 24) }));
+    safeRender('StressBar', () => C.renderStressBarChart(document.getElementById('chartStress'), stressDisplayRows, stressFunds, PALETTE, stressMetricKey, benchObj));
 
     TRANSIENT.exportData = {
       funds, commonAsOf, mainWin, cumSeries, scatterPts, fixedTable, annualData, rollData, activeRoll, benchObj, stressData, scorecard
@@ -3013,7 +3018,7 @@
       TRANSIENT.exportData.drawdownData = { fund: dFund, period: ddPeriod, data: ddData, benchDd };
     }
 
-    C.renderDrawdownChart(chartWrap, ddData, { ticker: dFund.ticker, benchDd, benchTicker });
+    C.renderDrawdownChart(chartWrap, ddData, { ticker: getChartFundLabel(dFund, funds, 28), benchDd, benchTicker });
 
     if (top5Wrap) {
       const top5 = ddData.top5 || [];
@@ -3951,6 +3956,70 @@
       } catch (_) {}
     }
     renderAll();
+    backfillMissingBbgTickers();
+  }
+
+  function extractLookupCodeFromFund(f) {
+    if (!f) return null;
+    const candidates = [
+      f.rawSymbol,
+      f.ticker,
+      f.id,
+      f.source,
+      f.meta && f.meta.fields && f.meta.fields.isinCusip && f.meta.fields.isinCusip.value
+    ];
+    for (const c of candidates) {
+      const s = String(c || '').toUpperCase();
+      const mIsin = s.match(/\b([A-Z]{2}[A-Z0-9]{9}[0-9])\b/);
+      if (mIsin) return mIsin[1];
+    }
+    for (const c of candidates) {
+      const s = String(c || '').split(':')[0].trim().toUpperCase();
+      if (/^[A-Z0-9]{9}$/.test(s) && /\d/.test(s) && !/^0P/.test(s)) return s;
+    }
+    return null;
+  }
+
+  async function backfillMissingBbgTickers() {
+    if (!canLiveFetch() || !STATE || !STATE.funds) return;
+    const targets = [];
+    for (const f of Object.values(STATE.funds)) {
+      if (!f || f.bbgTicker) continue;
+      if (!f.isImported && !isOpaqueFundCode(f.ticker)) continue;
+      const code = extractLookupCodeFromFund(f);
+      if (code) targets.push({ fund: f, code });
+    }
+    if (!targets.length) return;
+    const uniqueCodes = Array.from(new Set(targets.map(t => t.code)));
+    try {
+      const resp = await fetch(apiUrl(`/api/openfigi/lookup?ids=${encodeURIComponent(uniqueCodes.join(','))}`), { cache: 'no-store' });
+      if (!resp.ok) return;
+      const json = await resp.json();
+      const map = (json && json.ok && json.results) ? json.results : null;
+      if (!map) return;
+      let changed = false;
+      for (const { fund, code } of targets) {
+        const bbg = map[code];
+        if (!bbg) continue;
+        fund.bbgTicker = bbg;
+        fund.ticker = bbg;
+        fund.tickerSource = 'bloomberg';
+        if (!fund.meta) fund.meta = {};
+        if (!fund.meta.fields) fund.meta.fields = {};
+        fund.meta.fields.ticker = {
+          value: bbg,
+          source: `Bloomberg Ticker via OpenFIGI (${code})`,
+          asOf: fund.asOf || '',
+          currency: fund.currency || 'USD',
+          scope: '份额级'
+        };
+        changed = true;
+      }
+      if (changed) {
+        persistLocalBenchmarks();
+        renderAll();
+      }
+    } catch (_) {}
   }
 
   if (document.readyState === 'loading') {

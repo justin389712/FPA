@@ -24,6 +24,31 @@ def fld(value, source, as_of, currency, scope, note=''):
     return {'value': value, 'source': source, 'asOf': as_of, 'currency': currency, 'scope': scope, 'note': note}
 
 OFFICIAL_CATALOG = {
+    'FFGSYAU LX': {
+        'strategyNote': '全球短久期收益债券基金（Fidelity Funds SICAV UCITS，Y-Acc-USD 份额）',
+        'fields': {
+            'name': fld('Fidelity Funds - Global Short Duration Income Fund Y-Acc-USD', 'FT Markets / Yahoo Finance', '2026-12-22', 'USD', '份额级'),
+            'ticker': fld('FFGSYAU LX', 'Bloomberg Ticker via OpenFIGI (LU1797663371)', '2026-12-22', 'USD', '份额级'),
+            'isinCusip': fld('LU1797663371\n0P0001CZEM (M*)', 'FT Markets / Yahoo Finance', '2026-12-22', 'USD', '份额级'),
+            'manager': fld('FIL Investment Management (Luxembourg) S.A.', 'FT Markets Profile', '2026-12-22', 'USD', '基金级'),
+            'shareClass': fld('Y', 'FT Markets / Fund Name', '2026-12-22', 'USD', '份额级'),
+            'fundInceptionDate': fld('2018-10-09', 'Fidelity / FT Markets', '2026-12-22', 'USD', '基金级'),
+            'shareInceptionDate': fld('2018-10-09', 'Fidelity / FT Markets', '2026-12-22', 'USD', '份额级'),
+            'morningstarRating': fld('5 ★', 'FT Markets Ratings (Morningstar Overall)', '2026-12-22', 'USD', '份额级'),
+            'lipperRating': fld('5', 'FT Markets Ratings (Lipper Leader Scorecard)', '2026-12-22', 'USD', '份额级')
+        }
+    },
+    'TAIOIAU HK': {
+        'strategyNote': '泰康开泰海外短债基金（香港注册开放式债券基金，I 类美元累积份额）',
+        'fields': {
+            'name': fld('Taikang Kaitai Ovrs Shrt Tnor Bd I $ Acc', 'Yahoo Finance (0P0001C16M)', '2026-12-22', 'USD', '份额级'),
+            'ticker': fld('TAIOIAU HK', 'Bloomberg Ticker via OpenFIGI (HK0000319639)', '2026-12-22', 'USD', '份额级'),
+            'isinCusip': fld('HK0000319639\n0P0001C16M (M*)', 'Yahoo Finance / OpenFIGI', '2026-12-22', 'USD', '份额级'),
+            'manager': fld('Taikang Asset Management (Hong Kong) Co. Ltd.', 'Yahoo Finance / Fund Profile', '2026-12-22', 'USD', '基金级'),
+            'shareClass': fld('I', 'Yahoo Finance / Fund Name', '2026-12-22', 'USD', '份额级'),
+            'shareInceptionDate': fld('2019-01-02', 'Yahoo Finance (First NAV Date)', '2026-12-22', 'USD', '份额级')
+        }
+    },
     'SPYM': {
         'strategyNote': '跟踪标普 500 指数（State Street SPDR Portfolio 低费率 ETF，原代码 SPLG，非 UCITS）',
         'fields': {
@@ -288,12 +313,13 @@ def pack_series(sym):
     return idx_arr, val_arr, sObj
 
 default_funds = {}
-for sym in ['SPY', 'EFA', 'EEM', 'QQQ', 'AGG', 'GLD']:
+for sym in ['SPY', 'EFA', 'EEM', 'QQQ', 'AGG', 'GLD', 'FFGSYAU LX', 'TAIOIAU HK']:
     idx_arr, val_arr, sObj = pack_series(sym)
     off = OFFICIAL_CATALOG[sym]
     default_funds[sym] = {
         'id': sym,
         'ticker': sym,
+        'bbgTicker': sym,
         'name': off['fields']['name']['value'],
         'currency': sObj['currency'],
         'returnBasis': 'Adjusted Close (含分红再投资总回报)',
@@ -365,7 +391,7 @@ references['FF_RF_DAILY'] = {
 INITIAL_STATE = {
     'version': '1.1.0',
     'theme': 'soft',
-    'selectedFundIds': ['SPY', 'EFA', 'EEM', 'QQQ', 'AGG', 'GLD'],
+    'selectedFundIds': ['SPY', 'EFA', 'EEM', 'QQQ', 'AGG', 'GLD', 'FFGSYAU LX', 'TAIOIAU HK'],
     'benchmarkId': '^SP500TR',
     'rfMode': 'series',
     'fixedRfRate': 0.04,
@@ -377,7 +403,7 @@ INITIAL_STATE = {
     'riskPeriod': '5Y',
     'riskCustomRange': None,
     'riskLayout': 'double',
-    'monthlyFundId': 'SPY',
+    'monthlyFundId': 'FFGSYAU LX',
     'meta': {
         'dataSource': mdata['source'],
         'fetchedAtUtc': mdata['fetchedAtUtc'],

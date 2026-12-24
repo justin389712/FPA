@@ -711,7 +711,7 @@
     const pillRows = Math.max(1, Math.ceil(nSeries / rollCols));
     const W = 680;
     const rollLegItems = rollingSeries.map((s, si) => ({
-      label: String(s.ticker || ''),
+      label: String(s.label || s.ticker || ''),
       color: s.color || colors[si % colors.length],
       shape: 'line',
       dashed: Boolean(s.isBenchmark)
@@ -736,7 +736,8 @@
         const c = s.color || colors[si % colors.length];
         const ratio = s.totalWindows > 0 ? `${((s.posWindows / s.totalWindows) * 100).toFixed(1)}%` : '—';
         const iconStyle = s.isBenchmark ? `background:transparent;border-top:2px dashed ${c};height:0;width:12px;border-radius:0` : `background:${c}`;
-        return `<span class="roll-pill" title="${esc(s.ticker)} Positive Periods ${s.posWindows}/${s.totalWindows} (${ratio})"><i style="${iconStyle}"></i><b>${esc(s.ticker)}</b> Pos. Per. ${s.posWindows}/${s.totalWindows} (${ratio})</span>`;
+        const lbl = s.label || s.ticker;
+        return `<span class="roll-pill" title="${esc(lbl)} Positive Periods ${s.posWindows}/${s.totalWindows} (${ratio})"><i style="${iconStyle}"></i><b>${esc(lbl)}</b> Pos. Per. ${s.posWindows}/${s.totalWindows} (${ratio})</span>`;
       }).join('') + '</div>';
     }
 
@@ -767,7 +768,7 @@
         byDate.set(p.date, p.value);
         byYm.set(p.ym || p.date.slice(0, 7), p.value);
       }
-      return { ticker: s.ticker, color: s.color || colors[si % colors.length], isBenchmark: Boolean(s.isBenchmark), pts, byDate, byYm };
+      return { ticker: s.label || s.ticker, color: s.color || colors[si % colors.length], isBenchmark: Boolean(s.isBenchmark), pts, byDate, byYm };
     });
 
     seriesMeta.forEach((sm) => {
@@ -868,7 +869,7 @@
     const maxR = sorted[n - 1];
     const qVal = (p) => sorted[Math.max(0, Math.min(n - 1, Math.floor(p * (n - 1))))];
 
-    // Asymmetric 0%-anchored binning + automatic outlier tail grouping when a single shock stretches the axis
+    // Symmetric 0%-centered binning + automatic outlier tail grouping when a single shock stretches the axis
     let coreLo = Math.min(0, minR);
     let coreHi = Math.max(0, maxR);
     let clipLeft = false;
@@ -887,12 +888,13 @@
       }
     }
 
+    const coreAbs = Math.max(Math.abs(coreLo), Math.abs(coreHi), 0.001);
+    const hasClip = clipLeft || clipRight;
     const NICE_STEPS = [0.001, 0.002, 0.0025, 0.005, 0.0075, 0.01, 0.0125, 0.015, 0.02, 0.025, 0.03, 0.04, 0.05, 0.06, 0.08, 0.10, 0.15, 0.20];
     let binSize = NICE_STEPS[NICE_STEPS.length - 1];
     for (const step of NICE_STEPS) {
-      const nNeg = coreLo < 0 ? Math.ceil(Math.abs(coreLo) / step - 1e-9) : 0;
-      const nPos = coreHi > 0 ? Math.ceil(coreHi / step - 1e-9) : 0;
-      const tot = nNeg + nPos + (clipLeft ? 1 : 0) + (clipRight ? 1 : 0);
+      const side = Math.max(3, Math.ceil(coreAbs / step - 1e-9));
+      const tot = side * 2 + (hasClip ? 2 : 0);
       if (tot >= 8 && tot <= 16) {
         binSize = step;
         break;
@@ -903,15 +905,17 @@
       }
     }
 
-    const negBins = coreLo < 0 ? Math.ceil(Math.abs(coreLo) / binSize - 1e-9) : 0;
-    const posBins = coreHi > 0 ? Math.ceil(coreHi / binSize - 1e-9) : 0;
-    const innerLo = -negBins * binSize;
-    const innerHi = posBins * binSize;
+    const sideBins = Math.max(3, Math.ceil(coreAbs / binSize - 1e-9));
+    const negBins = sideBins;
+    const posBins = sideBins;
+    const innerLo = -sideBins * binSize;
+    const innerHi = sideBins * binSize;
 
-    const leftOutliers = clipLeft ? rets.filter(r => r < innerLo - 1e-12) : [];
-    const rightOutliers = clipRight ? rets.filter(r => r > innerHi + 1e-12) : [];
-    const hasLeftTail = leftOutliers.length > 0;
-    const hasRightTail = rightOutliers.length > 0;
+    const leftOutliers = rets.filter(r => r < innerLo - 1e-12);
+    const rightOutliers = rets.filter(r => r > innerHi + 1e-12);
+    const hasAnyTail = leftOutliers.length > 0 || rightOutliers.length > 0;
+    const hasLeftTail = hasAnyTail;
+    const hasRightTail = hasAnyTail;
 
     const bins = [];
     if (hasLeftTail) {
@@ -1364,7 +1368,7 @@
     const benchHasData = hasBench && chartRows.some(r => r.bench && Number.isFinite(r.bench[key]));
     const barItems = funds.map((f, idx) => ({
       id: f.id,
-      ticker: f.ticker,
+      ticker: f.bbgTicker || f.chartLabel || f.ticker,
       color: palette[idx % palette.length],
       isBenchmark: false,
       getRes: (r) => r.byFund[f.id]

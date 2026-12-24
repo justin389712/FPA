@@ -79,8 +79,10 @@ def main():
     ok_cnt, fail_cnt = 0, 0
     for tk in tickers:
         try:
-            fresh = fetch_yahoo_daily(tk)
             prev = series.get(tk) if isinstance(series.get(tk), dict) else {}
+            yf_sym = prev.get('yahooSymbol') or tk
+            fresh = fetch_yahoo_daily(yf_sym)
+            fresh['symbol'] = tk
             prev.update(fresh)
             series[tk] = prev
             ok_cnt += 1

@@ -859,19 +859,24 @@
       const target = getTargetDateForPeriod(commonEnd, period);
       startIdx = findLastIndexLE(s.dates, target);
       if (startIdx < 0) {
-        reason = `标准期限 ${period} 历史不足（目标基点 ${target}，最早为 ${s.dates[0]}），不缩短`;
+        startIdx = 0;
+        reason = `shortened_to_inception:${target}`;
       }
     }
 
     if (startIdx < 0 || startIdx >= endIdx) {
-      return { ok: false, reason: reason || '有效观察不足' };
+      return { ok: false, reason: (reason && !reason.startsWith('shortened_to_inception:')) ? reason : '有效观察不足' };
     }
+    const shortenedToInception = Boolean(reason && reason.startsWith('shortened_to_inception:'));
+    const requestedTarget = shortenedToInception ? reason.split(':')[1] : null;
     return {
       ok: true,
       startIdx,
       endIdx,
       startDate: s.dates[startIdx],
       endDate: s.dates[endIdx],
+      shortenedToInception,
+      requestedTarget,
       dates: s.dates.slice(startIdx, endIdx + 1),
       values: s.values.slice(startIdx, endIdx + 1)
     };
@@ -1165,6 +1170,13 @@
 
     const win = resolveRiskFundWindow(fund, commonEnd, period, customRange);
     if (!win.ok) return setEmptyAll(win.reason);
+    cells.__windowMeta = {
+      shortenedToInception: Boolean(win.shortenedToInception),
+      startDate: win.startDate,
+      endDate: win.endDate,
+      requestedTarget: win.requestedTarget || null,
+      period
+    };
 
     const fDates = win.dates;
     const fVals = win.values;
@@ -1592,24 +1604,35 @@
       };
     });
 
+    const calcSeriesYearRet = (sObj, ym) => {
+      if (!sObj || !sObj.dates || sObj.dates.length < 2) return null;
+      const fFirst = sObj.dates[0];
+      const fLast = sObj.dates[sObj.dates.length - 1];
+      if (fLast < ym.firstDt || fFirst > ym.endDt) return null;
+      // Find end observation for this fund in year (<= ym.endDt and >= ym.firstDt)
+      const endIdx = findLastIndexLE(sObj.dates, ym.endDt);
+      if (endIdx < 0 || sObj.dates[endIdx] < ym.firstDt) return null;
+      const endDt = sObj.dates[endIdx];
+      const p1 = sObj.values[endIdx];
+      // Base observation: prefer ym.baseDt (prev year end) if fund existed then, else fund's first obs in this year
+      let baseIdx = -1;
+      if (ym.baseDt < ym.firstDt && fFirst <= ym.baseDt) {
+        baseIdx = findLastIndexLE(sObj.dates, ym.baseDt);
+      } else {
+        baseIdx = findFirstIndexGE(sObj.dates, ym.firstDt);
+      }
+      if (baseIdx < 0 || baseIdx >= endIdx) return null;
+      const p0 = sObj.values[baseIdx];
+      if (!p0 || !p1 || p0 <= 0) return null;
+      return p1 / p0 - 1;
+    };
+
     const series = funds.map(fund => {
-      const vals = yearMeta.map(ym => {
-        if (ym.baseDt >= ym.endDt) return null;
-        const p0 = fund.series.map.get(ym.baseDt);
-        const p1 = fund.series.map.get(ym.endDt);
-        if (!p0 || !p1 || p0 <= 0) return null;
-        return p1 / p0 - 1;
-      });
+      const vals = yearMeta.map(ym => calcSeriesYearRet(fund.series, ym));
       return { id: fund.id, ticker: fund.ticker, values: vals };
     });
     if (benchObj && benchObj.seriesType !== 'annual_rate' && benchObj.series && benchObj.series.dates && benchObj.series.dates.length >= 2) {
-      const bmVals = yearMeta.map(ym => {
-        if (ym.baseDt >= ym.endDt) return null;
-        const p0 = getSeriesValueAt(benchObj.series, ym.baseDt);
-        const p1 = getSeriesValueAt(benchObj.series, ym.endDt);
-        if (!p0 || !p1 || p0 <= 0) return null;
-        return p1 / p0 - 1;
-      });
+      const bmVals = yearMeta.map(ym => calcSeriesYearRet(benchObj.series, ym));
       if (bmVals.some(v => v !== null && Number.isFinite(v))) {
         series.push({
           id: '__REF_BM__',

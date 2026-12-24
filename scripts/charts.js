@@ -192,8 +192,8 @@
       dotted: s.isRf
     }));
     const cumLeg = layoutBottomLegend(cumLegItems, W - 54 - padRight, 10.5);
-    const H = 330 + cumLeg.totalH;
-    const pad = { top: 20, right: padRight, bottom: 34 + cumLeg.totalH, left: 54 };
+    const H = 438 + cumLeg.totalH;
+    const pad = { top: 20, right: padRight, bottom: 46 + cumLeg.totalH, left: 54 };
     const plotW = W - pad.left - pad.right;
     const plotH = H - pad.top - pad.bottom;
 
@@ -246,7 +246,7 @@
       svg += `<line x1="${x.toFixed(1)}" y1="${plotBottom.toFixed(1)}" x2="${x.toFixed(1)}" y2="${(plotBottom + 3.5).toFixed(1)}" stroke="var(--axis-strong)"/>`;
       svg += `<text x="${x.toFixed(1)}" y="${(plotBottom + 18).toFixed(1)}" text-anchor="${i === 0 ? 'start' : (i === xTickCount - 1 ? 'end' : 'middle')}" class="axis-text">${dates[idx].slice(0, 7)}</text>`;
     }
-    svg += renderBottomLegendSvg(cumLeg, pad.left, plotW, plotBottom + 26);
+    svg += renderBottomLegendSvg(cumLeg, pad.left, plotW, plotBottom + 38);
 
     // Lines
     const endLabels = [];
@@ -346,8 +346,8 @@
       shape: p.isBenchmark ? 'diamond' : (p.isRf ? 'triangle' : 'dot')
     }));
     const scatLeg = layoutBottomLegend(scatLegItems, W - 58 - 34, 10);
-    const H = 405 + scatLeg.totalH;
-    const pad = { top: 24, right: 34, bottom: 44 + scatLeg.totalH, left: 58 };
+    const H = 418 + scatLeg.totalH;
+    const pad = { top: 24, right: 34, bottom: 56 + scatLeg.totalH, left: 58 };
     const plotW = W - pad.left - pad.right;
     const plotH = H - pad.top - pad.bottom;
 
@@ -378,7 +378,7 @@
       svg += `<text x="${x.toFixed(1)}" y="${H - pad.bottom + 16}" text-anchor="middle" class="axis-text">${fmtPctNoSign(t, 1)}</text>`;
     }
     svg += `<text x="${pad.left + plotW / 2}" y="${(pad.top + plotH + 34).toFixed(1)}" text-anchor="middle" class="axis-title">Annualized Volatility</text>`;
-    svg += renderBottomLegendSvg(scatLeg, pad.left, plotW, pad.top + plotH + 42);
+    svg += renderBottomLegendSvg(scatLeg, pad.left, plotW, pad.top + plotH + 54);
     svg += `<text x="14" y="${pad.top + plotH / 2}" text-anchor="middle" transform="rotate(-90 14 ${pad.top + plotH / 2})" class="axis-title">Annualized Return</text>`;
 
     // Points + 2D anti-overlap pill labels with leader lines
@@ -595,8 +595,8 @@
     }));
     const annLeg = layoutBottomLegend(annLegItems, plotW, 11.5);
     pad.top = 24;
-    pad.bottom = 44 + annLeg.totalH;
-    const H = 284 + annLeg.totalH;
+    pad.bottom = 56 + annLeg.totalH;
+    const H = 296 + annLeg.totalH;
     const plotH = H - pad.top - pad.bottom;
 
     let minV = 0, maxV = 0;
@@ -672,7 +672,7 @@
         svg += `<text x="${(gx + groupW / 2).toFixed(1)}" y="${(yAxisBottom + 33).toFixed(1)}" text-anchor="middle" class="axis-sub">${esc(pr)}</text>`;
       }
     }
-    svg += renderBottomLegendSvg(annLeg, pad.left, plotW, pad.top + plotH + 40);
+    svg += renderBottomLegendSvg(annLeg, pad.left, plotW, pad.top + plotH + 52);
 
     svg += '</svg></div>';
     container.innerHTML = svg;
@@ -703,7 +703,9 @@
     let minV = Math.min(...allPts.map(p => p.value));
     let maxV = Math.max(...allPts.map(p => p.value));
     if (isRet || isSharpe) { minV = Math.min(minV, 0); maxV = Math.max(maxV, 0); }
-    else if (isBeta) { minV = Math.min(minV, 0, 1); maxV = Math.max(maxV, 1); }
+    else if (isBeta) {
+      if (Math.abs(maxV - minV) < 1e-6) { minV -= 0.1; maxV += 0.1; }
+    }
     else { minV = Math.max(0, minV * 0.9); }
 
     const nSeries = rollingSeries.length;
@@ -716,10 +718,10 @@
       shape: 'line',
       dashed: Boolean(s.isBenchmark)
     }));
-    const rollLeg = layoutBottomLegend(rollLegItems, W - 48 - 18, 10.5);
-    const baseH = isRet ? 250 : (isVol ? (250 + pillRows * 26) : 260);
-    const H = baseH + rollLeg.totalH;
-    const pad = { top: 14, right: 18, bottom: 28 + rollLeg.totalH, left: 48 };
+    const rollLeg = isRet ? { rows: [], totalH: 0 } : layoutBottomLegend(rollLegItems, W - 48 - 18, 10.5);
+    const baseH = isRet ? 255 : 262;
+    const H = baseH + (isRet ? 0 : (12 + rollLeg.totalH));
+    const pad = { top: 14, right: 18, bottom: isRet ? 26 : (40 + rollLeg.totalH), left: 48 };
     const plotW = W - pad.left - pad.right;
     const plotH = H - pad.top - pad.bottom;
 
@@ -732,13 +734,33 @@
 
     let badgesHtml = '';
     if (isRet) {
-      badgesHtml = `<div class="rolling-stats" style="--roll-cols:${rollCols}">` + rollingSeries.map((s, si) => {
+      const totals = rollingSeries.map(s => s.totalWindows).filter(v => Number.isFinite(v) && v > 0);
+      const minTot = totals.length ? Math.min(...totals) : 0;
+      const maxTot = totals.length ? Math.max(...totals) : 0;
+      const totHeader = minTot === maxTot ? `Total: ${maxTot}` : `Total: ${minTot}–${maxTot}`;
+      const colgroup = `<colgroup><col class="roll-col-first"/>${rollingSeries.map(() => '<col class="roll-col-data"/>').join('')}</colgroup>`;
+      const hdrCells = rollingSeries.map((s, si) => {
         const c = s.color || colors[si % colors.length];
+        const lbl = String(s.label || s.ticker || '');
+        if (s.isBenchmark) {
+          const iconStyle = `display:inline-block;width:12px;height:0;border-top:2px dashed ${c};vertical-align:middle;margin-right:3px;flex-shrink:0`;
+          const bmM = lbl.match(/^BM\s*(\(.+\))$/i);
+          const line1 = bmM ? 'BM' : lbl;
+          const line2 = bmM ? bmM[1] : '';
+          return `<th class="roll-th-bm" title="${esc(lbl)}"><div class="roll-th-inner"><i style="${iconStyle}"></i><span>${esc(line1)}</span></div>${line2 ? `<div class="roll-bm-sub">${esc(line2)}</div>` : ''}</th>`;
+        }
+        const iconStyle = `display:inline-block;width:8px;height:8px;border-radius:50%;background:${c}`;
+        return `<th class="roll-th-fund" title="${esc(lbl)}"><div class="roll-th-dot"><i style="${iconStyle}"></i></div><div class="roll-th-name">${esc(lbl)}</div></th>`;
+      }).join('');
+      const cntCells = rollingSeries.map(s => {
+        const diffNote = (minTot !== maxTot && s.totalWindows > 0) ? `/${s.totalWindows}` : '';
+        return `<td>${s.totalWindows > 0 ? `${s.posWindows}${diffNote}` : '—'}</td>`;
+      }).join('');
+      const pctCells = rollingSeries.map(s => {
         const ratio = s.totalWindows > 0 ? `${((s.posWindows / s.totalWindows) * 100).toFixed(1)}%` : '—';
-        const iconStyle = s.isBenchmark ? `background:transparent;border-top:2px dashed ${c};height:0;width:12px;border-radius:0` : `background:${c}`;
-        const lbl = s.label || s.ticker;
-        return `<span class="roll-pill" title="${esc(lbl)} Positive Periods ${s.posWindows}/${s.totalWindows} (${ratio})"><i style="${iconStyle}"></i><b>${esc(lbl)}</b> Pos. Per. ${s.posWindows}/${s.totalWindows} (${ratio})</span>`;
-      }).join('') + '</div>';
+        return `<td>${ratio}</td>`;
+      }).join('');
+      badgesHtml = `<div class="roll-pos-table-wrap"><table class="roll-pos-table">${colgroup}<thead><tr><th class="roll-pos-corner">${esc(totHeader)}</th>${hdrCells}</tr></thead><tbody><tr><td class="roll-pos-rowlbl">Pos. Months</td>${cntCells}</tr><tr><td class="roll-pos-rowlbl">Pos. %</td>${pctCells}</tr></tbody></table></div>`;
     }
 
     let svg = `${badgesHtml}<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" class="svg-chart">`;
@@ -758,7 +780,7 @@
       svg += `<line x1="${x.toFixed(1)}" y1="${plotBottom.toFixed(1)}" x2="${x.toFixed(1)}" y2="${(plotBottom + 3.5).toFixed(1)}" stroke="var(--axis-strong)"/>`;
       svg += `<text x="${x.toFixed(1)}" y="${(plotBottom + 17).toFixed(1)}" text-anchor="${i === 0 ? 'start' : (i === xCount - 1 ? 'end' : 'middle')}" class="axis-text rolling-axis" font-size="10.5">${allDates[idx].slice(0, 7)}</text>`;
     }
-    svg += renderBottomLegendSvg(rollLeg, pad.left, plotW, plotBottom + 24);
+    if (!isRet) svg += renderBottomLegendSvg(rollLeg, pad.left, plotW, plotBottom + 36);
 
     const seriesMeta = rollingSeries.map((s, si) => {
       const pts = getPts(s);
@@ -787,6 +809,40 @@
     svg += `</svg><div class="chart-tooltip" style="display:none"></div></div>`;
 
     container.innerHTML = svg;
+
+    if (isRet) {
+      const posWrap = container.querySelector('.roll-pos-table-wrap');
+      const posTbl = posWrap ? posWrap.querySelector('.roll-pos-table') : null;
+      if (posTbl && posWrap && posWrap.clientWidth > 0) {
+        const avail = posWrap.clientWidth;
+        const firstCol = posTbl.querySelector('.roll-col-first');
+        const allCells = Array.from(posTbl.querySelectorAll('th, td'));
+        const checkCells = Array.from(posTbl.querySelectorAll('th.roll-th-fund, th.roll-th-bm, td'));
+        let fs = 10.5;
+        let padH = 6;
+        const applyStyle = () => {
+          posTbl.style.fontSize = `${fs}px`;
+          if (firstCol) {
+            const c1w = Math.max(54, Math.ceil(fs * 6.8 + padH * 2));
+            firstCol.style.width = `${c1w}px`;
+          }
+          allCells.forEach(cell => {
+            cell.style.paddingLeft = `${padH}px`;
+            cell.style.paddingRight = `${padH}px`;
+          });
+        };
+        const hasOverflow = () => {
+          if (posTbl.scrollWidth > avail + 1) return true;
+          return checkCells.some(cell => cell.scrollWidth > cell.clientWidth + 1);
+        };
+        applyStyle();
+        while (hasOverflow() && (padH > 2 || fs > 6.5)) {
+          if (padH > 2) padH = Math.max(2, padH - 1);
+          else fs = Math.max(6.5, Math.round((fs - 0.5) * 10) / 10);
+          applyStyle();
+        }
+      }
+    }
 
     const wrap = container.querySelector('.chart-wrap');
     const svgEl = container.querySelector('svg');
@@ -875,8 +931,8 @@
     let clipLeft = false;
     let clipRight = false;
     if (n >= 18) {
-      const p02 = qVal(0.02);
-      const p98 = qVal(0.98);
+      const p02 = sorted[Math.max(1, Math.round(0.02 * (n - 1)))];
+      const p98 = sorted[Math.min(n - 2, Math.round(0.98 * (n - 1)))];
       const iqr = Math.max(qVal(0.75) - qVal(0.25), 0.004);
       if (minR < 0 && Math.abs(minR) > Math.max(Math.abs(p02) * 2.2, iqr * 4.5)) {
         coreLo = Math.min(0, p02);
@@ -889,23 +945,16 @@
     }
 
     const coreAbs = Math.max(Math.abs(coreLo), Math.abs(coreHi), 0.001);
-    const hasClip = clipLeft || clipRight;
-    const NICE_STEPS = [0.001, 0.002, 0.0025, 0.005, 0.0075, 0.01, 0.0125, 0.015, 0.02, 0.025, 0.03, 0.04, 0.05, 0.06, 0.08, 0.10, 0.15, 0.20];
+    const sideBins = 10;
+    const NICE_STEPS = [0.0005, 0.001, 0.0015, 0.002, 0.0025, 0.003, 0.004, 0.005, 0.006, 0.0075, 0.01, 0.0125, 0.015, 0.02, 0.025, 0.03, 0.04, 0.05, 0.06, 0.08, 0.10];
     let binSize = NICE_STEPS[NICE_STEPS.length - 1];
     for (const step of NICE_STEPS) {
-      const side = Math.max(3, Math.ceil(coreAbs / step - 1e-9));
-      const tot = side * 2 + (hasClip ? 2 : 0);
-      if (tot >= 8 && tot <= 16) {
-        binSize = step;
-        break;
-      }
-      if (tot < 8) {
+      if (sideBins * step >= coreAbs - 1e-9) {
         binSize = step;
         break;
       }
     }
 
-    const sideBins = Math.max(3, Math.ceil(coreAbs / binSize - 1e-9));
     const negBins = sideBins;
     const posBins = sideBins;
     const innerLo = -sideBins * binSize;
@@ -984,8 +1033,8 @@
       svg += `<line x1="${xz.toFixed(1)}" y1="${pad.top}" x2="${xz.toFixed(1)}" y2="${baseY.toFixed(1)}" stroke="var(--axis-strong)" stroke-width="1.1" stroke-dasharray="3,3"/>`;
     }
 
-    const barGap = Math.max(3, Math.min(6, bw * 0.14));
-    const barW = Math.max(6, bw - barGap);
+    const barGap = Math.max(2, Math.min(4.5, bw * 0.14));
+    const barW = Math.max(4, bw - barGap);
     bins.forEach((b, i) => {
       const x = pad.left + i * bw + barGap / 2;
       const h = (b.count / Math.max(1, yHi)) * plotH;
@@ -1014,7 +1063,7 @@
     }
     const maxLblLen = Math.max(...boundaryLabels.map(l => l.length));
     const estPx = maxLblLen * 6.2 + 8;
-    const labelStep = bw >= estPx ? 1 : 2;
+    const labelStep = bw >= estPx ? 1 : (bw * 2 >= estPx ? 2 : 5);
     for (let k = 0; k <= bins.length; k++) {
       if (hasLeftTail && k === 0) continue;
       if (hasRightTail && k === bins.length) continue;
@@ -1118,8 +1167,8 @@
     const ddLegItems = [{ label: ticker || 'Fund', color: '#dc2626', shape: 'line', dashed: false }];
     if (benchAligned) ddLegItems.push({ label: benchTicker, color: '#475569', shape: 'line', dashed: true });
     const ddLeg = layoutBottomLegend(ddLegItems, W - 48 - 20, 10.5);
-    const H = 292 + ddLeg.totalH;
-    const pad = { top: 18, right: 20, bottom: 30 + ddLeg.totalH, left: 48 };
+    const H = 306 + ddLeg.totalH;
+    const pad = { top: 18, right: 20, bottom: 44 + ddLeg.totalH, left: 48 };
     const plotW = W - pad.left - pad.right;
     const plotH = H - pad.top - pad.bottom;
     const plotBottom = pad.top + plotH;
@@ -1147,7 +1196,7 @@
       svg += `<line x1="${x.toFixed(1)}" y1="${plotBottom.toFixed(1)}" x2="${x.toFixed(1)}" y2="${(plotBottom + 3.5).toFixed(1)}" stroke="var(--axis-strong)"/>`;
       svg += `<text x="${x.toFixed(1)}" y="${(plotBottom + 18).toFixed(1)}" text-anchor="${i === 0 ? 'start' : (i === xCount - 1 ? 'end' : 'middle')}" class="axis-text" font-size="10.5" style="font-size:10.5px">${dates[idx].slice(0, 7)}</text>`;
     }
-    svg += renderBottomLegendSvg(ddLeg, pad.left, plotW, plotBottom + 25);
+    svg += renderBottomLegendSvg(ddLeg, pad.left, plotW, plotBottom + 37);
 
     // Underwater filled area + crisp line
     const yZero = yMap(0);
@@ -1364,7 +1413,7 @@
       container.innerHTML = '<div class="chart-empty">No historical stress scenarios overlap with the selected funds\' inception dates.</div>';
       return;
     }
-    const chartRows = covered.slice(0, 12);
+    const chartRows = covered;
     const benchHasData = hasBench && chartRows.some(r => r.bench && Number.isFinite(r.bench[key]));
     const barItems = funds.map((f, idx) => ({
       id: f.id,
@@ -1383,11 +1432,15 @@
       });
     }
 
-    const W = 1400;
-    const stressLegItems = barItems.map(it => ({ label: it.ticker, color: it.color, shape: 'rect' }));
-    const stressLeg = layoutBottomLegend(stressLegItems, W - 52 - 20, 12);
-    const H = 315 + stressLeg.totalH;
-    const pad = { top: 22, right: 20, bottom: 42 + stressLeg.totalH, left: 52 };
+    const VISIBLE_EVENTS = 8;
+    const needsScroll = chartRows.length > VISIBLE_EVENTS;
+    const baseViewW = Math.max(container.clientWidth || 1200, 960);
+    const pad = { top: 22, right: 20, bottom: 42, left: 52 };
+    const basePlotW = baseViewW - pad.left - pad.right;
+    const W = needsScroll
+      ? Math.ceil(pad.left + pad.right + chartRows.length * (basePlotW / VISIBLE_EVENTS))
+      : baseViewW;
+    const H = 310;
     const plotW = W - pad.left - pad.right;
     const plotH = H - pad.top - pad.bottom;
 
@@ -1416,7 +1469,8 @@
     const barW = Math.max(4, Math.min(22, barAreaW / Math.max(1, barItems.length) - 2));
     const totalBarsW = barItems.length * barW + (barItems.length - 1) * 2;
 
-    let svg = `<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" class="svg-chart" role="img" aria-label="Stress Scenarios Performance">`;
+    const svgStyle = needsScroll ? ` style="width:${W}px;max-width:none;height:auto;display:block"` : '';
+    let svg = `<div class="chart-wrap stress-scroll-wrap"><svg viewBox="0 0 ${W} ${H}" class="svg-chart"${svgStyle} role="img" aria-label="Stress Scenarios Performance">`;
 
     // Horizontal grid & Y labels (clean 5% / 10% multiples)
     const kStart = Math.round(minY / step);
@@ -1466,10 +1520,14 @@
       const cx = pad.left + gi * groupW + groupW / 2;
       svg += `<text x="${cx.toFixed(1)}" y="${(pad.top + plotH + 22).toFixed(1)}" text-anchor="middle" class="axis-text" font-size="11.5" style="font-size:11.5px">${esc(r.shortLabel)}</text>`;
     });
-    svg += renderBottomLegendSvg(stressLeg, pad.left, plotW, pad.top + plotH + 34);
-
     svg += '</svg></div>';
-    container.innerHTML = svg;
+    const stressLegHtml = `<div class="stress-legend-bar">` + barItems.map(it =>
+      `<span class="stress-leg-item"><i style="background:${it.color}"></i><span>${esc(it.ticker)}</span></span>`
+    ).join('') + `</div>`;
+    const scrollHintHtml = needsScroll
+      ? `<div class="stress-scroll-hint">Showing all ${chartRows.length} events (8 per view — scroll horizontally to explore earlier crises)</div>`
+      : '';
+    container.innerHTML = svg + stressLegHtml + scrollHintHtml;
   }
 
   return {

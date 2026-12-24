@@ -24,6 +24,21 @@ def fld(value, source, as_of, currency, scope, note=''):
     return {'value': value, 'source': source, 'asOf': as_of, 'currency': currency, 'scope': scope, 'note': note}
 
 OFFICIAL_CATALOG = {
+    'PIMINIA ID': {
+        'strategyNote': '全球多板块收益债券基金（PIMCO GIS UCITS，Institutional USD Accumulation 份额）',
+        'fields': {
+            'name': fld('PIMCO GIS Income Fund Institutional USD Accumulation', 'FT Markets / Yahoo Finance', '2026-12-22', 'USD', '份额级'),
+            'ticker': fld('PIMINIA ID', 'Bloomberg Ticker via OpenFIGI (IE00B87KCF77)', '2026-12-22', 'USD', '份额级'),
+            'isinCusip': fld('IE00B87KCF77\n0P0000X9O0 (M*)', 'FT Markets / Yahoo Finance', '2026-12-22', 'USD', '份额级'),
+            'manager': fld('PIMCO Global Advisors (Ireland) Limited', 'FT Markets Profile', '2026-12-22', 'USD', '基金级'),
+            'shareClass': fld('Institutional', 'FT Markets / Fund Name', '2026-12-22', 'USD', '份额级'),
+            'fundInceptionDate': fld('2012-11-30', 'PIMCO / FT Markets', '2026-12-22', 'USD', '基金级'),
+            'shareInceptionDate': fld('2012-11-30', 'PIMCO / FT Markets', '2026-12-22', 'USD', '份额级'),
+            'aum': fld('112.84bn USD', 'PIMCO Official (as of 2026-11-30)', '2026-11-30', 'USD', '基金级'),
+            'expenseRatio': fld('0.55%', 'PIMCO Official / FT Markets', '2026-12-22', 'USD', '份额级'),
+            'morningstarRating': fld('★★★★★ (5/5)', 'PIMCO Official / Morningstar Overall (as of 2026-11-30)', '2026-11-30', 'USD', '份额级')
+        }
+    },
     'FFGSYAU LX': {
         'strategyNote': '全球短久期收益债券基金（Fidelity Funds SICAV UCITS，Y-Acc-USD 份额）',
         'fields': {
@@ -34,8 +49,7 @@ OFFICIAL_CATALOG = {
             'shareClass': fld('Y', 'FT Markets / Fund Name', '2026-12-22', 'USD', '份额级'),
             'fundInceptionDate': fld('2018-10-09', 'Fidelity / FT Markets', '2026-12-22', 'USD', '基金级'),
             'shareInceptionDate': fld('2018-10-09', 'Fidelity / FT Markets', '2026-12-22', 'USD', '份额级'),
-            'morningstarRating': fld('5 ★', 'FT Markets Ratings (Morningstar Overall)', '2026-12-22', 'USD', '份额级'),
-            'lipperRating': fld('5', 'FT Markets Ratings (Lipper Leader Scorecard)', '2026-12-22', 'USD', '份额级')
+            'morningstarRating': fld('★★★★★ (5/5)', 'FT Markets Ratings (Morningstar Overall)', '2026-12-22', 'USD', '份额级')
         }
     },
     'TAIOIAU HK': {
@@ -313,17 +327,20 @@ def pack_series(sym):
     return idx_arr, val_arr, sObj
 
 default_funds = {}
-for sym in ['SPY', 'EFA', 'EEM', 'QQQ', 'AGG', 'GLD', 'FFGSYAU LX', 'TAIOIAU HK']:
+for sym in ['SPY', 'QQQ', 'FFGSYAU LX', 'PIMINIA ID', 'GLD']:
     idx_arr, val_arr, sObj = pack_series(sym)
     off = OFFICIAL_CATALOG[sym]
+    is_ucits_ft = (sObj.get('dataSourceKind') == 'ft')
+    ft_sym_lbl = sObj.get('ftSymbol') or sym
     default_funds[sym] = {
         'id': sym,
         'ticker': sym,
         'bbgTicker': sym,
         'name': off['fields']['name']['value'],
         'currency': sObj['currency'],
-        'returnBasis': 'Adjusted Close (含分红再投资总回报)',
-        'source': 'Yahoo Finance Chart API v8 (1d, Adjusted Close)',
+        'returnBasis': 'FT Markets Data (Close / NAV)' if is_ucits_ft else 'Adjusted Close (含分红再投资总回报)',
+        'source': f'FT Markets Data ({ft_sym_lbl})' if is_ucits_ft else 'Yahoo Finance Chart API v8 (1d, Adjusted Close)',
+        'sourceKind': 'ft' if is_ucits_ft else 'yahoo',
         'asOf': sObj['end'],
         'isImported': False,
         'idxArr': idx_arr,
@@ -331,7 +348,7 @@ for sym in ['SPY', 'EFA', 'EEM', 'QQQ', 'AGG', 'GLD', 'FFGSYAU LX', 'TAIOIAU HK'
     }
 
 preloaded_pool = {}
-for sym in ['BND', 'SPYM', 'QQQM', 'URTH', 'IEMG', 'VTSAX', 'VOO', 'IVV', 'VTI', 'XLE']:
+for sym in ['EFA', 'EEM', 'AGG', 'TAIOIAU HK', 'BND', 'SPYM', 'QQQM', 'URTH', 'IEMG', 'VTSAX', 'VOO', 'IVV', 'VTI', 'XLE']:
     idx_arr, val_arr, sObj = pack_series(sym)
     off = OFFICIAL_CATALOG[sym]
     preloaded_pool[sym] = {
@@ -391,7 +408,7 @@ references['FF_RF_DAILY'] = {
 INITIAL_STATE = {
     'version': '1.1.0',
     'theme': 'soft',
-    'selectedFundIds': ['SPY', 'EFA', 'EEM', 'QQQ', 'AGG', 'GLD', 'FFGSYAU LX', 'TAIOIAU HK'],
+    'selectedFundIds': ['SPY', 'QQQ', 'FFGSYAU LX', 'PIMINIA ID', 'GLD'],
     'benchmarkId': '^SP500TR',
     'rfMode': 'series',
     'fixedRfRate': 0.04,
@@ -802,11 +819,109 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; color: var(--text); }
 .tt-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
 .legend-inline { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--text-sub); }
 .legend-inline i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
+.roll-pos-table-wrap {
+  width: 100%;
+  overflow-x: hidden;
+  text-align: center;
+  margin: 2px 0 10px 0;
+}
+.roll-pos-table {
+  width: 100%;
+  table-layout: fixed;
+  margin: 0 auto;
+  border-collapse: collapse;
+  font-size: 10.5px;
+  line-height: 1.28;
+  font-variant-numeric: tabular-nums;
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.roll-pos-table th,
+.roll-pos-table td {
+  padding: 4px 6px;
+  text-align: center;
+  vertical-align: middle;
+  border: 1px solid var(--border, #e2e8f0);
+  white-space: nowrap;
+}
+.roll-pos-table thead th {
+  background: var(--surface-2, #f8fafc);
+  font-weight: 600;
+  color: var(--text, #0f172a);
+}
+.roll-pos-table .roll-pos-corner,
+.roll-pos-table .roll-pos-rowlbl {
+  text-align: left;
+  font-weight: 600;
+  color: var(--text-sub, #475569);
+  background: var(--surface-2, #f8fafc);
+}
+.roll-pos-table .roll-th-inner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.roll-pos-table .roll-th-dot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 11px;
+  margin-bottom: 2px;
+}
+.roll-pos-table .roll-th-name {
+  line-height: 1.2;
+}
+.roll-pos-table .roll-bm-sub {
+  font-size: 0.88em;
+  font-weight: 500;
+  color: var(--text-sub, #475569);
+  line-height: 1.15;
+  margin-top: 1px;
+}
+.stress-scroll-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 4px;
+}
+.stress-legend-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 10px;
+  font-size: 11.5px;
+  color: var(--text, #0f172a);
+}
+.stress-leg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.stress-leg-item i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+.stress-scroll-hint {
+  text-align: center;
+  font-size: 11px;
+  color: var(--text-muted, #64748b);
+  margin-top: 5px;
+}
 .rolling-stats {
-  display: grid;
-  grid-template-columns: repeat(var(--roll-cols, 2), minmax(0, 1fr));
-  gap: 6px;
-  margin-bottom: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px 8px;
+  margin-top: 8px;
+  margin-bottom: 2px;
 }
 .roll-pill {
   display: flex; align-items: center; justify-content: center; gap: 4px; width: 100%;
@@ -1057,7 +1172,6 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; color: var(--text); }
   .date-range-inline input[type="date"] { flex: 1 1 120px; }
   input, select, textarea { font-size: 16px !important; }
   .btn { min-height: 38px; }
-  .rolling-stats { grid-template-columns: 1fr !important; }
   .risk-table .col-metric { min-width: 165px; max-width: 205px; }
   .m-row-flex { flex-direction: column; align-items: flex-start; gap: 2px; }
   .modal-card { width: 94vw !important; max-width: 94vw !important; max-height: 84vh; overflow-y: auto; }

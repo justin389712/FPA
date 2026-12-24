@@ -4,7 +4,9 @@ GitHub Actions daily refresher for Fund Performance Analysis.
 Stdlib-only (zero pip install needed): updates scripts/market_data.json in place,
 preserving prior data for any ticker whose fetch fails.
 """
+import html as html_lib
 import json
+import re
 import time
 import urllib.parse
 import urllib.request
@@ -70,6 +72,62 @@ def fetch_yahoo_daily(symbol):
     }
 
 
+
+def fetch_ft_daily(ft_symbol):
+    enc = urllib.parse.quote(ft_symbol, safe=':')
+    url = f'https://markets.ft.com/data/funds/tearsheet/summary?s={enc}'
+    req = urllib.request.Request(url, headers={'User-Agent': UA, 'Accept': 'text/html'})
+    with urllib.request.urlopen(req, timeout=25) as resp:
+        page = html_lib.unescape(resp.read().decode('utf-8', errors='ignore'))
+    m = re.search(r'"xid"\s*:\s*"?(\d+)"?', page) or re.search(r'xid=(\d+)', page)
+    if not m:
+        raise RuntimeError(f'FT xid not found for {ft_symbol}')
+    xid = m.group(1)
+    payload = json.dumps({
+        'days': 9125,
+        'dataNormalized': False,
+        'dataPeriod': 'Day',
+        'dataInterval': 1,
+        'realtime': False,
+        'yFormat': '0.###',
+        'timeServiceFormat': 'JSON',
+        'returnDateType': 'ISO8601',
+        'elements': [{'Label': xid, 'Type': 'price', 'Symbol': xid}]
+    }).encode('utf-8')
+    creq = urllib.request.Request(
+        'https://markets.ft.com/data/chartapi/series',
+        data=payload,
+        headers={
+            'User-Agent': UA,
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'Origin': 'https://markets.ft.com',
+            'Referer': 'https://markets.ft.com/data/funds/tearsheet/charts'
+        }
+    )
+    with urllib.request.urlopen(creq, timeout=25) as cresp:
+        cdata = json.loads(cresp.read().decode('utf-8'))
+    dates = cdata.get('Dates') or []
+    elems = cdata.get('Elements') or []
+    vals = (elems[0].get('ComponentSeries') or [{}])[0].get('Values') or [] if elems else []
+    rows_map = {}
+    for dt_s, v in zip(dates, vals):
+        if v is not None and float(v) > 0:
+            rows_map[str(dt_s)[:10]] = round(float(v), 6)
+    rows = [[k, rows_map[k]] for k in sorted(rows_map.keys())]
+    if len(rows) < 2:
+        raise RuntimeError(f'Too few FT rows for {ft_symbol}: {len(rows)}')
+    ccy = ft_symbol.split(':')[-1].upper() if ':' in ft_symbol else 'USD'
+    return {
+        'symbol': ft_symbol,
+        'currency': 'GBp' if ccy == 'GBX' else ccy,
+        'count': len(rows),
+        'start': rows[0][0],
+        'end': rows[-1][0],
+        'rows': rows,
+    }
+
+
 def main():
     with open(DATA_PATH, 'r', encoding='utf-8') as f:
         mdata = json.load(f)
@@ -80,8 +138,14 @@ def main():
     for tk in tickers:
         try:
             prev = series.get(tk) if isinstance(series.get(tk), dict) else {}
-            yf_sym = prev.get('yahooSymbol') or tk
-            fresh = fetch_yahoo_daily(yf_sym)
+            if prev.get('dataSourceKind') == 'ft' and prev.get('ftSymbol'):
+                try:
+                    fresh = fetch_ft_daily(prev['ftSymbol'])
+                except Exception as ft_err:
+                    print(f'[INFO] FT fetch failed for {tk} ({ft_err}), falling back to Yahoo')
+                    fresh = fetch_yahoo_daily(prev.get('yahooSymbol') or tk)
+            else:
+                fresh = fetch_yahoo_daily(prev.get('yahooSymbol') or tk)
             fresh['symbol'] = tk
             prev.update(fresh)
             series[tk] = prev

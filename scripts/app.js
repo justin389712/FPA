@@ -45,8 +45,7 @@
     { key: 'managementFee', label: 'Management Fee' },
     { key: 'expenseRatio', label: 'Expense Ratio' },
     { key: 'isinCusip', label: 'ISIN / CUSIP' },
-    { key: 'morningstarRating', label: 'Morningstar' },
-    { key: 'lipperRating', label: 'Lipper' }
+    { key: 'morningstarRating', label: 'Morningstar' }
   ];
 
   // Parse rich fund names (e.g. FT Markets / UCITS / Morningstar) into coreName, shareClass, currency, accInc
@@ -300,7 +299,7 @@
   const TRANSIENT = {
     settingsOpen: false,
     scorecardWeightsOpen: false,
-    importSource: 'yahoo',
+    importSource: 'auto',
     mainDraftStart: '',
     mainDraftEnd: '',
     riskDraftStart: '',
@@ -721,7 +720,6 @@
       const yfSec2 = yfMeta.cusip || (yfMeta.morningstarSecId ? `${yfMeta.morningstarSecId} (M*)` : (/^0P[A-Z0-9]{6,}$/i.test(sym) ? `${sym} (M*)` : '-'));
       if (yfMeta.isin || yfMeta.cusip || yfSec2 !== '-') yfFields.isinCusip = mkYfField(`${yfMeta.isin || '-'}\n${yfSec2}`, '份额级');
       if (yfMeta.morningstarRating) yfFields.morningstarRating = mkYfField(yfMeta.morningstarRating, '份额级');
-      if (yfMeta.lipperRating) yfFields.lipperRating = mkYfField(yfMeta.lipperRating, '份额级');
       STATE.funds[uid] = {
         id: uid,
         ticker: finalYfTicker,
@@ -932,7 +930,6 @@
       if (ftMeta.aum) customFields.aum = mkFtField(ftMeta.aum, '基金级');
       if (ftMeta.manager) customFields.manager = mkFtField(ftMeta.manager, '基金级');
       if (ftMeta.morningstarRating) customFields.morningstarRating = mkFtField(ftMeta.morningstarRating, '份额级');
-      if (ftMeta.lipperRating) customFields.lipperRating = mkFtField(ftMeta.lipperRating, '份额级');
 
       STATE.funds[uid] = {
         id: uid,
@@ -1152,6 +1149,31 @@
     }
   }
 
+  // 判断是否为 UCITS 基金代码（欧洲/离岸 UCITS ISIN 前缀如 LU / IE / FR / DE / CH / GB 等，或带 :USD/:EUR/:GBP 后缀）
+  function isUcitsFundCode(code) {
+    const s = String(code || '').trim().toUpperCase();
+    if (!s) return false;
+    if (s.includes(':')) return true;
+    return /^(LU|IE|FR|DE|NL|ES|IT|AT|BE|FI|SE|DK|NO|CH|GB|LI)[A-Z0-9]{9}[0-9]$/.test(s);
+  }
+
+  async function importSingleFundSmart(code, srcVal, quiet) {
+    if (srcVal === 'ft') return await handleLocalFtFetch(code, 'AUTO', quiet);
+    if (srcVal === 'eastmoney') return await handleLocalEastmoneyFetch(code, quiet);
+    if (srcVal === 'yahoo') return await handleYahooQueryImport(code, '', quiet);
+    // Auto routing: UCITS -> FT Markets (fallback Yahoo); 6-digit CN -> Eastmoney; Others -> Yahoo Finance
+    if (isUcitsFundCode(code)) {
+      const ftRes = await handleLocalFtFetch(code, 'AUTO', true);
+      if (ftRes && ftRes.ok) return ftRes;
+      const yfRes = await handleYahooQueryImport(code, '', quiet);
+      return yfRes;
+    }
+    if (/^\d{6}(\.(OF|SH|SZ))?$/.test(code)) {
+      return await handleLocalEastmoneyFetch(code, quiet);
+    }
+    return await handleYahooQueryImport(code, '', quiet);
+  }
+
   // 批量导入多只基金（支持逗号、中文逗号、分号、空格、换行分隔）
   async function handleBatchFundImport(rawInput, srcVal) {
     const tokens = [];
@@ -1168,9 +1190,7 @@
       return;
     }
     if (tokens.length === 1) {
-      if (srcVal === 'ft') await handleLocalFtFetch(tokens[0], 'AUTO');
-      else if (srcVal === 'eastmoney') await handleLocalEastmoneyFetch(tokens[0]);
-      else await handleYahooQueryImport(tokens[0], '');
+      await importSingleFundSmart(tokens[0], srcVal || 'auto', false);
       return;
     }
 
@@ -1188,9 +1208,7 @@
       const beforeIds = new Set(STATE.selectedFundIds);
       let res = null;
       try {
-        if (srcVal === 'ft') res = await handleLocalFtFetch(code, 'AUTO', true);
-        else if (srcVal === 'eastmoney') res = await handleLocalEastmoneyFetch(code, true);
-        else res = await handleYahooQueryImport(code, '', true);
+        res = await importSingleFundSmart(code, srcVal || 'auto', true);
       } catch (e) {
         res = { ok: false, error: e.message };
       }
@@ -1903,13 +1921,14 @@
             <div class="form-row" style="align-items:flex-end;gap:8px">
               <label class="field" style="flex:2.4;min-width:220px">
                 <span>Ticker / ISIN / Code (Batch: comma or space separated)</span>
-                <input type="text" id="inpFundImportId" class="input" placeholder="${TRANSIENT.importSource === 'ft' ? 'e.g. IE00B5BMR087:USD, LU1797663371:USD' : (TRANSIENT.importSource === 'eastmoney' ? 'e.g. 110011, 000001, 510300, 159915' : 'e.g. QQQ, VOO, GLD or US4642872000')}" maxlength="500"/>
+                <input type="text" id="inpFundImportId" class="input" placeholder="${TRANSIENT.importSource === 'ft' ? 'e.g. IE00B87KCF77:USD, LU1797663371:USD' : (TRANSIENT.importSource === 'eastmoney' ? 'e.g. 110011, 000001, 510300, 159915' : 'e.g. SPY, QQQ, LU1797663371, IE00B87KCF77, HK0000319639')}" maxlength="500"/>
               </label>
               <label class="field" style="flex:1;min-width:140px">
                 <span>Source</span>
                 <select id="selFundImportSource" class="select">
-                  <option value="yahoo" ${TRANSIENT.importSource === 'yahoo' ? 'selected' : ''}>Yahoo Finance</option>
+                  <option value="auto" ${(!TRANSIENT.importSource || TRANSIENT.importSource === 'auto') ? 'selected' : ''}>Auto (UCITS → FT, Others → Yahoo)</option>
                   <option value="ft" ${TRANSIENT.importSource === 'ft' ? 'selected' : ''}>FT Markets</option>
+                  <option value="yahoo" ${TRANSIENT.importSource === 'yahoo' ? 'selected' : ''}>Yahoo Finance</option>
                   <option value="eastmoney" ${TRANSIENT.importSource === 'eastmoney' ? 'selected' : ''}>Eastmoney / 天天基金 (CN)</option>
                 </select>
               </label>
@@ -2158,7 +2177,7 @@
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
               <h2>Total Return</h2>
               ${STATE.mainPeriod === 'CUSTOM' ? '<span class="pill" style="padding:2px 8px;font-size:11px">Custom</span>' : ''}
-              ${mainWin.shortened ? '<span class="badge-warn">已缩短至共同历史</span>' : ''}
+              ${mainWin.shortened ? `<span class="badge-warn">已缩短至共同历史 (Since ${esc(mainWin.startDate || '')})</span>` : ''}
             </div>
             <div class="dl-group">
               <button type="button" class="btn-dl" data-dl-png="chartCumulative" data-dl-title="Total Return (${esc(STATE.mainPeriod)})" title="Copy Total Return chart to clipboard">COPY</button>
@@ -2182,8 +2201,9 @@
 
         <div class="card">
           <div class="card-head">
-            <div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
               <h2>Return/Risk</h2>
+              ${mainWin.startDate && mainWin.endDate ? `<span class="pill" style="padding:2px 8px;font-size:11px">${esc(mainWin.startDate)} ~ ${esc(mainWin.endDate)}</span>` : ''}
             </div>
             <div class="dl-group">
               <button type="button" class="btn-dl" data-dl-png="chartScatter" data-dl-title="Return / Risk (${esc(STATE.mainPeriod)})" title="Copy Return/Risk chart to clipboard">COPY</button>
@@ -2323,6 +2343,7 @@
             <div id="monthlyExcessBestWorst"></div>
           </div>
         </div>
+        <div class="sc-note" id="monthlyShortenedNote" style="display:none"></div>
       </section>
 
       <!-- 模块 6：Drawdown Analysis（单基金历史水下回撤图 + 前 5 大历史回撤表） -->
@@ -2362,6 +2383,7 @@
             <div id="drawdownTop5Wrap" class="table-wrap"></div>
           </div>
         </div>
+        <div class="sc-note" id="drawdownShortenedNote" style="display:none"></div>
       </section>
 
       <!-- 模块 7：Stress Scenarios Performance (Historical Crisis & Rate Shock Testing) -->
@@ -2532,6 +2554,15 @@
             </tbody>
           </table>
         </div>
+        ${(() => {
+          const shortItems = visibleRiskFunds
+            .map(f => ({ f, wm: riskMatrixByFund[f.id] && riskMatrixByFund[f.id].__windowMeta }))
+            .filter(x => x.wm && x.wm.shortenedToInception);
+          if (!shortItems.length) return '';
+          const reqTgt = shortItems[0].wm.requestedTarget;
+          const desc = shortItems.map(x => `${getChartFundLabel(x.f, funds, 28)} (since ${x.wm.startDate})`).join(', ');
+          return `<div class="sc-note" id="riskShortenedNote">Note: Selected window (${esc(STATE.riskPeriod)}${reqTgt ? `, from ${esc(reqTgt)}` : ''}) precedes earliest available data for ${esc(desc)}; metrics for these fund(s) are calculated since inception.</div>`;
+        })()}
       </section>
 
       <!-- 模块 8：底部数据来源、业务口径、数据校验与免责声明（不占顶部） -->
@@ -2691,8 +2722,28 @@
 
     safeRender('Scatter', () => C.renderRiskReturnScatter(document.getElementById('chartScatter'), scatterPts, PALETTE));
 
-    // 年度回报柱形图（含基准对比 + 基金核心名称标签）
-    const annualData = E.computeAnnualReturnsInWindow(funds, mainWin.dates, benchObj);
+    // 年度回报柱形图（自动匹配所选基金中最长时间序列，较短基金仅显示对应年份；含基准对比）
+    const annualUnionDates = (() => {
+      const allEnds = funds.map(f => f.series.dates[f.series.dates.length - 1]).filter(Boolean);
+      const maxEnd = (STATE.mainPeriod === 'CUSTOM' && STATE.mainCustomRange && STATE.mainCustomRange.end)
+        ? STATE.mainCustomRange.end
+        : (allEnds.length ? allEnds.slice().sort().pop() : null);
+      if (!maxEnd) return mainWin.dates;
+      let minStart = null;
+      if (STATE.mainPeriod === 'CUSTOM' && STATE.mainCustomRange && STATE.mainCustomRange.start) {
+        minStart = STATE.mainCustomRange.start;
+      } else if (STATE.mainPeriod && STATE.mainPeriod !== 'SI') {
+        minStart = E.getTargetDateForPeriod(maxEnd, STATE.mainPeriod);
+      }
+      const dateSet = new Set();
+      for (const f of funds) {
+        for (const d of f.series.dates) {
+          if (d <= maxEnd && (!minStart || d >= minStart)) dateSet.add(d);
+        }
+      }
+      return Array.from(dateSet).sort();
+    })();
+    const annualData = E.computeAnnualReturnsInWindow(funds, annualUnionDates, benchObj);
     if (annualData && Array.isArray(annualData.series)) {
       annualData.series.forEach(s => {
         if (!s.isBenchmark) {
@@ -2778,10 +2829,21 @@
     const hmPeriod = STATE.monthlyHeatmapPeriod || '10Y';
     const hmEnd = mFund.series.dates[mFund.series.dates.length - 1];
     let hmStart = mFund.series.dates[0];
+    let hmTarget = null;
     if (hmPeriod !== 'SI') {
-      const hmTarget = E.getTargetDateForPeriod(hmEnd, hmPeriod);
+      hmTarget = E.getTargetDateForPeriod(hmEnd, hmPeriod);
       const hmStartIdx = E.findLastIndexLE(mFund.series.dates, hmTarget);
       hmStart = hmStartIdx >= 0 ? mFund.series.dates[hmStartIdx] : mFund.series.dates[0];
+    }
+    const hmNoteEl = document.getElementById('monthlyShortenedNote');
+    if (hmNoteEl) {
+      if (hmTarget && hmTarget < mFund.series.dates[0]) {
+        hmNoteEl.textContent = `Note: Selected window (${hmPeriod}, from ${hmTarget}) precedes ${getChartFundLabel(mFund, funds, 32)}'s earliest available data (${mFund.series.dates[0]}); displaying since-inception history (${mFund.series.dates[0]} to ${hmEnd}).`;
+        hmNoteEl.style.display = 'block';
+      } else {
+        hmNoteEl.textContent = '';
+        hmNoteEl.style.display = 'none';
+      }
     }
     const hm = E.extractHeatmapMonths(mFund.series, hmStart, hmEnd);
     const hmDist = hm;
@@ -3002,10 +3064,21 @@
     const ddPeriod = STATE.drawdownPeriod || '10Y';
     const ddEnd = dFund.series.dates[dFund.series.dates.length - 1];
     let ddStart = dFund.series.dates[0];
+    let ddTarget = null;
     if (ddPeriod !== 'SI') {
-      const ddTarget = E.getTargetDateForPeriod(ddEnd, ddPeriod);
+      ddTarget = E.getTargetDateForPeriod(ddEnd, ddPeriod);
       const ddStartIdx = E.findLastIndexLE(dFund.series.dates, ddTarget);
       ddStart = ddStartIdx >= 0 ? dFund.series.dates[ddStartIdx] : dFund.series.dates[0];
+    }
+    const ddNoteEl = document.getElementById('drawdownShortenedNote');
+    if (ddNoteEl) {
+      if (ddTarget && ddTarget < dFund.series.dates[0]) {
+        ddNoteEl.textContent = `Note: Selected window (${ddPeriod}, from ${ddTarget}) precedes ${getChartFundLabel(dFund, funds, 32)}'s earliest available data (${dFund.series.dates[0]}); displaying since-inception history (${dFund.series.dates[0]} to ${ddEnd}).`;
+        ddNoteEl.style.display = 'block';
+      } else {
+        ddNoteEl.textContent = '';
+        ddNoteEl.style.display = 'none';
+      }
     }
 
     const ddData = E.computeDrawdownAnalysis(dFund.series, ddStart, ddEnd);
@@ -3051,22 +3124,7 @@
             <td>${t2r}</td>
           </tr>`;
         });
-        if (bmMaxEp) {
-          const bRecHtml = bmMaxEp.isUnrecovered
-            ? `<span class="dd-unrec">Unrecovered</span>`
-            : esc(bmMaxEp.recoveryDate);
-          const bp2t = bmMaxEp.peakToTroughDays !== null ? `${bmMaxEp.peakToTroughDays}` : '—';
-          const bt2r = bmMaxEp.troughToRecoveryDays !== null ? `${bmMaxEp.troughToRecoveryDays}` : '—';
-          html += `<tr class="ref-summary-row" title="${esc(benchTicker)} Worst Drawdown in Window">
-            <td style="font-weight:700;color:#475569">BM</td>
-            <td class="val-neg"><b>${C.fmtPct(bmMaxEp.depth, 2)}</b></td>
-            <td>${esc(bmMaxEp.peakDate)}</td>
-            <td>${esc(bmMaxEp.troughDate)}</td>
-            <td>${bRecHtml}</td>
-            <td>${bp2t}</td>
-            <td>${bt2r}</td>
-          </tr>`;
-        }
+
         html += '</tbody></table>';
         top5Wrap.innerHTML = html;
         fitTableFontToWidth(top5Wrap.querySelector('.dd-table'), top5Wrap, 9.5, 12);

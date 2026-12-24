@@ -32,7 +32,7 @@
   ];
 
   const FUND_INFO_FIELDS = [
-    { key: 'ticker', label: 'Ticker' },
+    { key: 'ticker', label: 'BBG Ticker' },
     { key: 'name', label: 'Fund Name' },
     { key: 'shareClass', label: 'Share Class' },
     { key: 'currency', label: 'Currency' },
@@ -91,13 +91,37 @@
           return '';
         }).replace(/\s+Hedged$/i, '').trim();
 
+        const CCY_SYM_MAP = {
+          'US$': 'USD', 'USD$': 'USD', 'HK$': 'HKD', 'S$': 'SGD', 'SG$': 'SGD',
+          'A$': 'AUD', 'AU$': 'AUD', 'C$': 'CAD', 'CA$': 'CAD', 'NZ$': 'NZD',
+          '€': 'EUR', '£': 'GBP', '¥': 'JPY', '￥': 'CNY', 'RMB': 'CNY'
+        };
         const tokens = work.split(' ');
         let cut = tokens.length;
         let matchedAny = false;
-        // Peel up to 5 trailing metadata tokens
-        for (let step = 0; step < 5 && cut > 1; step++) {
-          const t = tokens[cut - 1].replace(/^[([]|[)\],]$/g, '');
+        // Peel up to 6 trailing metadata tokens (handles FT Markets, UCITS, and Yahoo Finance naming)
+        for (let step = 0; step < 6 && cut > 1; step++) {
+          const rawTok = tokens[cut - 1];
+          const t = rawTok.replace(/^[([]|[)\],]$/g, '');
           const prev = cut >= 2 ? tokens[cut - 2].replace(/^[([]|[)\],]$/g, '') : '';
+          // Trailing Hedged abbreviation (Hdg / Hgd / H)
+          if (/^(Hdg|Hgd|Hedged)$/i.test(t)) {
+            cut--;
+            matchedAny = true;
+            continue;
+          }
+          // Trailing currency symbol ($, US$, HK$, €, £, ¥)
+          if (!currency && (t === '$' || CCY_SYM_MAP[t.toUpperCase()] || CCY_SYM_MAP[t])) {
+            if (t === '$') {
+              const fb = String(fallbackCurrency || '').toUpperCase();
+              currency = ['USD', 'HKD', 'SGD', 'AUD', 'CAD', 'NZD'].includes(fb) ? fb : 'USD';
+            } else {
+              currency = CCY_SYM_MAP[t.toUpperCase()] || CCY_SYM_MAP[t];
+            }
+            cut--;
+            matchedAny = true;
+            continue;
+          }
           if (!accInc && ACC_RE.test(t)) {
             accInc = 'Acc';
             cut--;
@@ -197,6 +221,18 @@
       base = (lastSp > maxLen * 0.55 ? cut.slice(0, lastSp) : cut).replace(/[\s\-–—,:]+$/, '') + '…';
     }
     return base;
+  }
+
+  // Chart data label: prioritize BBG Ticker when available (or non-opaque market ticker),
+  // otherwise fall back cleanly to the core fund name (never show raw opaque ISIN or 0P... code)
+  function getChartFundLabel(fund, allFunds, maxLen) {
+    if (!fund) return '';
+    if (fund.bbgTicker) return String(fund.bbgTicker).trim();
+    const tk = String(fund.ticker || '').trim();
+    if (fund.tickerSource === 'bloomberg' && tk) return tk;
+    // Built-in ETFs / exchange tickers (e.g. SPY, QQQ, AGG) are already Bloomberg root tickers
+    if (tk && !isOpaqueFundCode(tk) && fund.tickerSource !== 'generated') return tk;
+    return getCoreFundLabel(fund, allFunds, maxLen);
   }
 
   // Unified Fund Facts field value resolver (table, mobile cards, provenance modal, CSV)
@@ -682,12 +718,15 @@
       if (yfMeta.shareClass) yfFields.shareClass = mkYfField(yfMeta.shareClass, '份额级');
       if (yfMeta.managementFee) yfFields.managementFee = mkYfField(yfMeta.managementFee, '份额级');
       if (yfMeta.expenseRatio) yfFields.expenseRatio = mkYfField(yfMeta.expenseRatio, '份额级');
-      if (yfMeta.isin || yfMeta.cusip) yfFields.isinCusip = mkYfField(`${yfMeta.isin || '-'}\n${yfMeta.cusip || '-'}`, '份额级');
+      const yfSec2 = yfMeta.cusip || (yfMeta.morningstarSecId ? `${yfMeta.morningstarSecId} (M*)` : (/^0P[A-Z0-9]{6,}$/i.test(sym) ? `${sym} (M*)` : '-'));
+      if (yfMeta.isin || yfMeta.cusip || yfSec2 !== '-') yfFields.isinCusip = mkYfField(`${yfMeta.isin || '-'}\n${yfSec2}`, '份额级');
       if (yfMeta.morningstarRating) yfFields.morningstarRating = mkYfField(yfMeta.morningstarRating, '份额级');
       if (yfMeta.lipperRating) yfFields.lipperRating = mkYfField(yfMeta.lipperRating, '份额级');
       STATE.funds[uid] = {
         id: uid,
         ticker: finalYfTicker,
+        bbgTicker: dispYf.bbgTicker || yfMeta.bbgTicker || null,
+        tickerSource: dispYf.source,
         rawSymbol: sym,
         name: yfName,
         currency: yfCcy,
@@ -827,12 +866,18 @@
     return [house, acronym, scTag].filter(Boolean).join('-').slice(0, 14);
   }
   function resolveClientDisplayTicker(rawTicker, fundName, metaObj) {
+    if (metaObj && metaObj.bbgTicker) {
+      return { ticker: String(metaObj.bbgTicker).trim(), source: 'bloomberg', bbgTicker: String(metaObj.bbgTicker).trim() };
+    }
     if (metaObj && metaObj.displayTicker) {
-      return { ticker: String(metaObj.displayTicker).trim(), source: metaObj.displayTickerSource || 'bloomberg' };
+      const dt = String(metaObj.displayTicker).trim();
+      const src = metaObj.displayTickerSource || 'market';
+      if (src === 'bloomberg') return { ticker: dt, source: 'bloomberg', bbgTicker: dt };
+      if (!isOpaqueFundCode(dt)) return { ticker: dt, source: src, bbgTicker: null };
     }
     const base = String(rawTicker || '').split(':')[0].trim().toUpperCase();
-    if (!isOpaqueFundCode(base)) return { ticker: rawTicker, source: 'market' };
-    return { ticker: generateReadableTickerJS(fundName, base), source: 'generated' };
+    if (!isOpaqueFundCode(base)) return { ticker: rawTicker, source: 'market', bbgTicker: null };
+    return { ticker: generateReadableTickerJS(fundName, base), source: 'generated', bbgTicker: null };
   }
 
   function commitImportedSeries(extracted, opts, sourceLabel) {
@@ -892,6 +937,8 @@
       STATE.funds[uid] = {
         id: uid,
         ticker: finalTicker,
+        bbgTicker: dispTk.bbgTicker || ftMeta.bbgTicker || null,
+        tickerSource: dispTk.source,
         rawSymbol: rawTicker,
         name: resolvedName,
         currency,
@@ -1989,7 +2036,7 @@
           <table class="data-table info-table info-table-transposed">
             <thead>
               <tr>
-                <th class="col-sticky-left">Ticker</th>
+                <th class="col-sticky-left">BBG Ticker</th>
                 ${FUND_INFO_FIELDS.filter(fd => fd.key !== 'ticker').map(fd => `<th>${fd.label}</th>`).join('')}
               </tr>
             </thead>
@@ -2171,7 +2218,7 @@
                 const rowCls = r.isRefRow ? ' class="ref-summary-row"' : '';
                 return `
                 <tr${rowCls}>
-                  <td class="col-sticky-left" title="${esc(r.name ? (r.ticker + ' · ' + r.name) : r.ticker)}"><span class="dot" style="background:${dotColor}"></span><b>${esc(r.isRefRow ? r.ticker : getCoreFundLabel(funds.find(f => f.id === r.id) || r, funds, 36))}</b></td>
+                  <td class="col-sticky-left" title="${esc(r.name ? (r.ticker + ' · ' + r.name) : r.ticker)}"><span class="dot" style="background:${dotColor}"></span><b>${esc(r.isRefRow ? r.ticker : getChartFundLabel(funds.find(f => f.id === r.id) || r, funds, 36))}</b></td>
                   ${E.FIXED_PERIOD_COLS.map(c => {
                     const cell = r.cells[c.key];
                     const cls = cell && cell.value !== null ? (cell.value > 0 ? 'val-pos' : (cell.value < 0 ? 'val-neg' : '')) : 'val-muted';
@@ -2208,10 +2255,7 @@
               ${ROLLING_OPTIONS.map(r => `<button type="button" class="p-btn ${(STATE.rollingWindow || '1Y') === r.key ? 'active' : ''}" data-rolling-window="${r.key}">${r.label}</button>`).join('')}
             </div>
           </div>
-          <div class="legend-inline">
-            ${funds.map((f, i) => `<span><i style="background:${PALETTE[i % PALETTE.length]}"></i>${esc(f.ticker)}</span>`).join('')}
-            ${benchObj && benchObj.seriesType !== 'annual_rate' && benchObj.series ? `<span><i style="background:transparent;border-top:2px dashed #475569;height:0;width:12px;border-radius:0"></i>BM (${esc(benchObj.ticker)})</span>` : ''}
-          </div>
+
         </div>
         <div class="rolling-grid">
           <div class="subcard"><div class="subcard-head"><h3>${esc(STATE.rollingWindow || '1Y')} Rolling Annualized Return</h3><div class="dl-group"><button type="button" class="btn-dl" data-dl-png="chartRollRet" data-dl-title="${esc(STATE.rollingWindow || '1Y')} Rolling Annualized Return">COPY</button><button type="button" class="btn-dl" data-dl-csv="rollReturn">CSV</button></div></div><div id="chartRollRet"></div></div>
@@ -2557,7 +2601,7 @@
     // 5. 渲染所有 SVG 图表（Total Return 加入 Benchmark 与 Risk-Free 参照线）
     const cumSeries = funds.map(f => ({
       ticker: f.ticker,
-      label: getCoreFundLabel(f, funds, 28),
+      label: getChartFundLabel(f, funds, 28),
       fullLabel: `${f.name} (${f.ticker})`,
       values: mainWin.dates.map(d => E.getSeriesValueAt(f.series, d))
     }));
@@ -2611,7 +2655,7 @@
             annVol = Math.sqrt(v) * Math.sqrt(252);
           }
           if (annVol !== null && Number.isFinite(cagr) && Number.isFinite(annVol)) {
-            scatterPts.push({ ticker: f.ticker, label: getCoreFundLabel(f, funds, 24), fullLabel: `${f.name} (${f.ticker})`, cagr, vol: annVol, colorIndex: idx });
+            scatterPts.push({ ticker: f.ticker, label: getChartFundLabel(f, funds, 24), fullLabel: `${f.name} (${f.ticker})`, cagr, vol: annVol, colorIndex: idx });
           }
         }
       });
@@ -2653,7 +2697,7 @@
       annualData.series.forEach(s => {
         if (!s.isBenchmark) {
           const fObj = funds.find(f => f.id === s.id);
-          s.label = fObj ? getCoreFundLabel(fObj, funds, 30) : s.ticker;
+          s.label = fObj ? getChartFundLabel(fObj, funds, 30) : s.ticker;
           s.fullLabel = fObj ? `${fObj.name} (${fObj.ticker})` : s.ticker;
         }
       });

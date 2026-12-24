@@ -71,6 +71,59 @@
   }
 
   // ---------------- 1. 累计总回报曲线（基点 100，末端标回报 + 交互十字线） ----------------
+  // Unified auto-wrapped bottom-centered SVG legend helper (used across all multi-series charts)
+  function layoutBottomLegend(items, maxW, fontSize = 11) {
+    const rows = [[]];
+    let curW = 0;
+    const gapX = 14;
+    const rowH = Math.ceil(fontSize + 7);
+    const charW = fontSize * 0.60;
+    const limW = Math.max(180, maxW);
+    for (const it of (items || [])) {
+      const label = String(it.label || '');
+      const swatchW = it.shape === 'line' ? 16 : 11;
+      const iw = Math.ceil(swatchW + 5 + label.length * charW + gapX);
+      if (rows[rows.length - 1].length > 0 && curW + iw > limW) {
+        rows.push([]);
+        curW = 0;
+      }
+      rows[rows.length - 1].push({ ...it, label, swatchW, iw });
+      curW += iw;
+    }
+    const cleanRows = rows.filter(r => r.length > 0);
+    return { rows: cleanRows, rowH, gapX, totalH: cleanRows.length ? (cleanRows.length * rowH + 6) : 0, fontSize };
+  }
+
+  function renderBottomLegendSvg(layout, leftX, plotW, startY) {
+    if (!layout || !layout.rows || !layout.rows.length) return '';
+    let out = '';
+    const fs = layout.fontSize;
+    layout.rows.forEach((row, ri) => {
+      const rowW = row.reduce((a, it) => a + it.iw, 0) - layout.gapX;
+      let lx = leftX + Math.max(0, (plotW - rowW) / 2);
+      const cy = startY + ri * layout.rowH + Math.round(fs * 0.65);
+      for (const it of row) {
+        if (it.shape === 'line') {
+          const dash = it.dashed ? ' stroke-dasharray="4.5,2.5"' : (it.dotted ? ' stroke-dasharray="2,2"' : '');
+          out += `<line x1="${lx.toFixed(1)}" y1="${cy.toFixed(1)}" x2="${(lx + it.swatchW).toFixed(1)}" y2="${cy.toFixed(1)}" stroke="${it.color}" stroke-width="2"${dash}/>`;
+        } else if (it.shape === 'diamond') {
+          const cx = lx + 5;
+          out += `<polygon points="${cx.toFixed(1)},${(cy - 4.5).toFixed(1)} ${(cx + 4.5).toFixed(1)},${cy.toFixed(1)} ${cx.toFixed(1)},${(cy + 4.5).toFixed(1)} ${(cx - 4.5).toFixed(1)},${cy.toFixed(1)}" fill="${it.color}"/>`;
+        } else if (it.shape === 'triangle') {
+          const cx = lx + 5;
+          out += `<polygon points="${cx.toFixed(1)},${(cy - 4.5).toFixed(1)} ${(cx + 4.5).toFixed(1)},${(cy + 3.8).toFixed(1)} ${(cx - 4.5).toFixed(1)},${(cy + 3.8).toFixed(1)}" fill="${it.color}"/>`;
+        } else if (it.shape === 'dot') {
+          out += `<circle cx="${(lx + 4.5).toFixed(1)}" cy="${cy.toFixed(1)}" r="4" fill="${it.color}"/>`;
+        } else {
+          out += `<rect x="${lx.toFixed(1)}" y="${(cy - 4.5).toFixed(1)}" width="9" height="9" rx="2" fill="${it.color}"/>`;
+        }
+        out += `<text x="${(lx + it.swatchW + 5).toFixed(1)}" y="${(cy + 3.6).toFixed(1)}" class="axis-text" font-size="${fs}" style="font-size:${fs}px;fill:var(--text-sub);font-weight:500">${esc(it.label)}</text>`;
+        lx += it.iw;
+      }
+    });
+    return out;
+  }
+
   function renderCumulativeChart(container, seriesList, dates, colors) {
     if (!container) return;
     if (!dates || dates.length < 2 || !seriesList || seriesList.length === 0) {
@@ -130,8 +183,17 @@
     const charPx = endFontPx * 0.68;
     const padRight = Math.max(120, Math.min(275, Math.ceil(maxEndUnits * charPx) + 16));
 
-    const W = 820, H = 330;
-    const pad = { top: 20, right: padRight, bottom: 34, left: 54 };
+    const W = 820;
+    const cumLegItems = normSeries.map(s => ({
+      label: s.label,
+      color: s.color,
+      shape: 'line',
+      dashed: s.isBenchmark,
+      dotted: s.isRf
+    }));
+    const cumLeg = layoutBottomLegend(cumLegItems, W - 54 - padRight, 10.5);
+    const H = 330 + cumLeg.totalH;
+    const pad = { top: 20, right: padRight, bottom: 34 + cumLeg.totalH, left: 54 };
     const plotW = W - pad.left - pad.right;
     const plotH = H - pad.top - pad.bottom;
 
@@ -182,8 +244,9 @@
       const idx = Math.round((i / Math.max(1, xTickCount - 1)) * (dates.length - 1));
       const x = xMap(idx);
       svg += `<line x1="${x.toFixed(1)}" y1="${plotBottom.toFixed(1)}" x2="${x.toFixed(1)}" y2="${(plotBottom + 3.5).toFixed(1)}" stroke="var(--axis-strong)"/>`;
-      svg += `<text x="${x.toFixed(1)}" y="${H - 10}" text-anchor="${i === 0 ? 'start' : (i === xTickCount - 1 ? 'end' : 'middle')}" class="axis-text">${dates[idx].slice(0, 7)}</text>`;
+      svg += `<text x="${x.toFixed(1)}" y="${(plotBottom + 18).toFixed(1)}" text-anchor="${i === 0 ? 'start' : (i === xTickCount - 1 ? 'end' : 'middle')}" class="axis-text">${dates[idx].slice(0, 7)}</text>`;
     }
+    svg += renderBottomLegendSvg(cumLeg, pad.left, plotW, plotBottom + 26);
 
     // Lines
     const endLabels = [];
@@ -276,8 +339,15 @@
       return;
     }
 
-    const W = 520, H = 405;
-    const pad = { top: 24, right: 34, bottom: 44, left: 58 };
+    const W = 520;
+    const scatLegItems = valid.map(p => ({
+      label: String(p.label || p.ticker || ''),
+      color: p.color || colors[p.colorIndex % colors.length],
+      shape: p.isBenchmark ? 'diamond' : (p.isRf ? 'triangle' : 'dot')
+    }));
+    const scatLeg = layoutBottomLegend(scatLegItems, W - 58 - 34, 10);
+    const H = 405 + scatLeg.totalH;
+    const pad = { top: 24, right: 34, bottom: 44 + scatLeg.totalH, left: 58 };
     const plotW = W - pad.left - pad.right;
     const plotH = H - pad.top - pad.bottom;
 
@@ -307,7 +377,8 @@
       svg += `<line x1="${x.toFixed(1)}" y1="${pad.top}" x2="${x.toFixed(1)}" y2="${H - pad.bottom}" stroke="var(--grid-line)" stroke-width="1"/>`;
       svg += `<text x="${x.toFixed(1)}" y="${H - pad.bottom + 16}" text-anchor="middle" class="axis-text">${fmtPctNoSign(t, 1)}</text>`;
     }
-    svg += `<text x="${pad.left + plotW / 2}" y="${H - 8}" text-anchor="middle" class="axis-title">Annualized Volatility</text>`;
+    svg += `<text x="${pad.left + plotW / 2}" y="${(pad.top + plotH + 34).toFixed(1)}" text-anchor="middle" class="axis-title">Annualized Volatility</text>`;
+    svg += renderBottomLegendSvg(scatLeg, pad.left, plotW, pad.top + plotH + 42);
     svg += `<text x="14" y="${pad.top + plotH / 2}" text-anchor="middle" transform="rotate(-90 14 ${pad.top + plotH / 2})" class="axis-title">Annualized Return</text>`;
 
     // Points + 2D anti-overlap pill labels with leader lines
@@ -517,25 +588,15 @@
       : Math.max(300, Math.ceil(nYears * slotW + pad.left + pad.right));
     const plotW = W - pad.left - pad.right;
 
-    // Build auto-wrapped SVG legend rows centered over the chart's own plotW
-    const legRows = [[]];
-    let curRowW = 0;
-    const maxLegW = Math.max(180, plotW);
-    for (let fi = 0; fi < nFunds; fi++) {
-      const s = series[fi];
-      const tk = String(s.label || s.ticker || '');
-      const col = s.color || colors[fi % colors.length];
-      const iw = Math.ceil(14 + tk.length * 6.5 + 14);
-      if (legRows[legRows.length - 1].length > 0 && curRowW + iw > maxLegW) {
-        legRows.push([]);
-        curRowW = 0;
-      }
-      legRows[legRows.length - 1].push({ tk, color: col, isBenchmark: Boolean(s.isBenchmark), iw });
-      curRowW += iw;
-    }
-    const legH = legRows.length * 18;
-    pad.top = 14 + legH + 14;
-    const H = 282 + legH;
+    const annLegItems = series.map((s, fi) => ({
+      label: String(s.label || s.ticker || ''),
+      color: s.color || colors[fi % colors.length],
+      shape: 'rect'
+    }));
+    const annLeg = layoutBottomLegend(annLegItems, plotW, 11.5);
+    pad.top = 24;
+    pad.bottom = 44 + annLeg.totalH;
+    const H = 284 + annLeg.totalH;
     const plotH = H - pad.top - pad.bottom;
 
     let minV = 0, maxV = 0;
@@ -558,17 +619,7 @@
         ? `viewBox="0 0 ${W} ${H}" class="svg-chart" style="width:100%;height:${H}px;display:block"`
         : `width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" class="svg-chart-fixed" style="max-width:100%;height:auto;display:block"`);
     let svg = `<div class="${needsScroll ? 'chart-scroll-x' : 'chart-wrap'}"><svg ${svgAttrs} role="img" aria-label="Calendar Year Returns">`;
-    // Legend embedded inside chart, centered to chart width
-    legRows.forEach((row, ri) => {
-      const rowW = row.reduce((acc, it) => acc + it.iw, 0) - 12;
-      let lx = pad.left + Math.max(0, (plotW - rowW) / 2);
-      const ly = 12 + ri * 18;
-      for (const it of row) {
-        svg += `<rect x="${lx.toFixed(1)}" y="${(ly - 8).toFixed(1)}" width="10" height="10" rx="2" fill="${it.color}"/>`;
-        svg += `<text x="${(lx + 14).toFixed(1)}" y="${(ly + 1).toFixed(1)}" class="axis-text" style="font-size:11.5px;fill:var(--text-sub);font-weight:500">${esc(it.tk)}</text>`;
-        lx += it.iw;
-      }
-    });
+
     for (const t of ticks) {
       const y = yMap(t);
       const isZero = Math.abs(t) < 1e-9;
@@ -614,12 +665,14 @@
       }
 
       const ym = years[yi];
-      svg += `<text x="${(gx + groupW / 2).toFixed(1)}" y="${H - 22}" text-anchor="middle" class="axis-text ${ym.isPartial ? 'axis-partial' : ''}">${esc(ym.year)}</text>`;
+      const yAxisBottom = pad.top + plotH;
+      svg += `<text x="${(gx + groupW / 2).toFixed(1)}" y="${(yAxisBottom + 20).toFixed(1)}" text-anchor="middle" class="axis-text ${ym.isPartial ? 'axis-partial' : ''}">${esc(ym.year)}</text>`;
       if (ym.isPartial) {
         const pr = ym.partialRange || `${(ym.firstDt || ym.baseDt || '').slice(5, 7)}/${(ym.firstDt || ym.baseDt || '').slice(8, 10)}-${(ym.endDt || '').slice(5, 7)}/${(ym.endDt || '').slice(8, 10)}`;
-        svg += `<text x="${(gx + groupW / 2).toFixed(1)}" y="${H - 8}" text-anchor="middle" class="axis-sub">${esc(pr)}</text>`;
+        svg += `<text x="${(gx + groupW / 2).toFixed(1)}" y="${(yAxisBottom + 33).toFixed(1)}" text-anchor="middle" class="axis-sub">${esc(pr)}</text>`;
       }
     }
+    svg += renderBottomLegendSvg(annLeg, pad.left, plotW, pad.top + plotH + 40);
 
     svg += '</svg></div>';
     container.innerHTML = svg;
@@ -656,8 +709,17 @@
     const nSeries = rollingSeries.length;
     const rollCols = nSeries <= 1 ? 1 : ((nSeries === 2 || nSeries === 4) ? 2 : 3);
     const pillRows = Math.max(1, Math.ceil(nSeries / rollCols));
-    const W = 680, H = isRet ? 250 : (isVol ? (250 + pillRows * 26) : 260);
-    const pad = { top: 14, right: 18, bottom: 28, left: 48 };
+    const W = 680;
+    const rollLegItems = rollingSeries.map((s, si) => ({
+      label: String(s.ticker || ''),
+      color: s.color || colors[si % colors.length],
+      shape: 'line',
+      dashed: Boolean(s.isBenchmark)
+    }));
+    const rollLeg = layoutBottomLegend(rollLegItems, W - 48 - 18, 10.5);
+    const baseH = isRet ? 250 : (isVol ? (250 + pillRows * 26) : 260);
+    const H = baseH + rollLeg.totalH;
+    const pad = { top: 14, right: 18, bottom: 28 + rollLeg.totalH, left: 48 };
     const plotW = W - pad.left - pad.right;
     const plotH = H - pad.top - pad.bottom;
 
@@ -693,8 +755,9 @@
       const idx = Math.round((i / Math.max(1, xCount - 1)) * (allDates.length - 1));
       const x = pad.left + (idx / Math.max(1, allDates.length - 1)) * plotW;
       svg += `<line x1="${x.toFixed(1)}" y1="${plotBottom.toFixed(1)}" x2="${x.toFixed(1)}" y2="${(plotBottom + 3.5).toFixed(1)}" stroke="var(--axis-strong)"/>`;
-      svg += `<text x="${x.toFixed(1)}" y="${H - 7}" text-anchor="${i === 0 ? 'start' : (i === xCount - 1 ? 'end' : 'middle')}" class="axis-text rolling-axis" font-size="10.5">${allDates[idx].slice(0, 7)}</text>`;
+      svg += `<text x="${x.toFixed(1)}" y="${(plotBottom + 17).toFixed(1)}" text-anchor="${i === 0 ? 'start' : (i === xCount - 1 ? 'end' : 'middle')}" class="axis-text rolling-axis" font-size="10.5">${allDates[idx].slice(0, 7)}</text>`;
     }
+    svg += renderBottomLegendSvg(rollLeg, pad.left, plotW, plotBottom + 24);
 
     const seriesMeta = rollingSeries.map((s, si) => {
       const pts = getPts(s);
@@ -798,30 +861,91 @@
       return;
     }
 
-    const rets = completeMonths.map(m => m.ret);
-    const minR = Math.min(...rets);
-    const maxR = Math.max(...rets);
-    // Always keep 0% dead-center with 10 bins left (<0) and 10 bins right (>=0) = 20 bins;
-    // auto-scale bin width cleanly to cover max(|minR|, |maxR|)
-    const BINS_PER_SIDE = 10;
-    const maxAbs = Math.max(Math.abs(minR), Math.abs(maxR), 0.005);
-    const rawBin = maxAbs / BINS_PER_SIDE;
-    const NICE_STEPS = [0.001, 0.002, 0.0025, 0.005, 0.0075, 0.01, 0.0125, 0.015, 0.02, 0.025, 0.03, 0.04, 0.05, 0.06, 0.08, 0.10, 0.12, 0.15, 0.20, 0.25];
-    let binSize = NICE_STEPS.find(s => s >= rawBin - 1e-12);
-    if (!binSize) binSize = Math.ceil(rawBin * 100) / 100;
+    const rets = completeMonths.map(m => m.ret).filter(Number.isFinite);
+    const sorted = rets.slice().sort((a, b) => a - b);
+    const n = sorted.length;
+    const minR = sorted[0];
+    const maxR = sorted[n - 1];
+    const qVal = (p) => sorted[Math.max(0, Math.min(n - 1, Math.floor(p * (n - 1))))];
 
-    const halfRange = BINS_PER_SIDE * binSize;
-    const loBin = -halfRange;
-    const bins = [];
-    for (let i = 0; i < BINS_PER_SIDE * 2; i++) {
-      bins.push({ lo: (i - BINS_PER_SIDE) * binSize, hi: (i - BINS_PER_SIDE + 1) * binSize, count: 0 });
+    // Asymmetric 0%-anchored binning + automatic outlier tail grouping when a single shock stretches the axis
+    let coreLo = Math.min(0, minR);
+    let coreHi = Math.max(0, maxR);
+    let clipLeft = false;
+    let clipRight = false;
+    if (n >= 18) {
+      const p02 = qVal(0.02);
+      const p98 = qVal(0.98);
+      const iqr = Math.max(qVal(0.75) - qVal(0.25), 0.004);
+      if (minR < 0 && Math.abs(minR) > Math.max(Math.abs(p02) * 2.2, iqr * 4.5)) {
+        coreLo = Math.min(0, p02);
+        clipLeft = true;
+      }
+      if (maxR > 0 && maxR > Math.max(p98 * 2.2, iqr * 4.5)) {
+        coreHi = Math.max(0, p98);
+        clipRight = true;
+      }
     }
+
+    const NICE_STEPS = [0.001, 0.002, 0.0025, 0.005, 0.0075, 0.01, 0.0125, 0.015, 0.02, 0.025, 0.03, 0.04, 0.05, 0.06, 0.08, 0.10, 0.15, 0.20];
+    let binSize = NICE_STEPS[NICE_STEPS.length - 1];
+    for (const step of NICE_STEPS) {
+      const nNeg = coreLo < 0 ? Math.ceil(Math.abs(coreLo) / step - 1e-9) : 0;
+      const nPos = coreHi > 0 ? Math.ceil(coreHi / step - 1e-9) : 0;
+      const tot = nNeg + nPos + (clipLeft ? 1 : 0) + (clipRight ? 1 : 0);
+      if (tot >= 8 && tot <= 16) {
+        binSize = step;
+        break;
+      }
+      if (tot < 8) {
+        binSize = step;
+        break;
+      }
+    }
+
+    const negBins = coreLo < 0 ? Math.ceil(Math.abs(coreLo) / binSize - 1e-9) : 0;
+    const posBins = coreHi > 0 ? Math.ceil(coreHi / binSize - 1e-9) : 0;
+    const innerLo = -negBins * binSize;
+    const innerHi = posBins * binSize;
+
+    const leftOutliers = clipLeft ? rets.filter(r => r < innerLo - 1e-12) : [];
+    const rightOutliers = clipRight ? rets.filter(r => r > innerHi + 1e-12) : [];
+    const hasLeftTail = leftOutliers.length > 0;
+    const hasRightTail = rightOutliers.length > 0;
+
+    const bins = [];
+    if (hasLeftTail) {
+      bins.push({ lo: -Infinity, hi: innerLo, count: 0, isNeg: true, isTail: 'left' });
+    }
+    for (let i = 0; i < negBins; i++) {
+      bins.push({ lo: (-negBins + i) * binSize, hi: (-negBins + i + 1) * binSize, count: 0, isNeg: true, isTail: null });
+    }
+    const zeroIdx = bins.length;
+    for (let i = 0; i < posBins; i++) {
+      bins.push({ lo: i * binSize, hi: (i + 1) * binSize, count: 0, isNeg: false, isTail: null });
+    }
+    if (hasRightTail) {
+      bins.push({ lo: innerHi, hi: Infinity, count: 0, isNeg: false, isTail: 'right' });
+    }
+    if (bins.length === 0) {
+      bins.push({ lo: 0, hi: binSize, count: 0, isNeg: false, isTail: null });
+    }
+
     for (const r of rets) {
-      let bi = Math.floor((r - loBin) / binSize);
-      if (r < 0 && bi >= BINS_PER_SIDE) bi = BINS_PER_SIDE - 1;
-      if (r >= 0 && bi < BINS_PER_SIDE) bi = BINS_PER_SIDE;
-      if (bi < 0) bi = 0;
-      if (bi >= bins.length) bi = bins.length - 1;
+      if (hasLeftTail && r < innerLo - 1e-12) {
+        bins[0].count++;
+        continue;
+      }
+      if (hasRightTail && r > innerHi + 1e-12) {
+        bins[bins.length - 1].count++;
+        continue;
+      }
+      const offset = hasLeftTail ? 1 : 0;
+      let bi = offset + Math.floor((r - innerLo) / binSize);
+      if (r < 0 && bi >= zeroIdx) bi = Math.max(offset, zeroIdx - 1);
+      if (r >= 0 && bi < zeroIdx) bi = Math.min(bins.length - 1, zeroIdx);
+      const maxInner = hasRightTail ? bins.length - 2 : bins.length - 1;
+      bi = Math.max(offset, Math.min(maxInner, bi));
       bins[bi].count++;
     }
 
@@ -829,12 +953,13 @@
       const p = v * 100;
       if (Math.abs(p) < 1e-9) return '0%';
       const rounded = Math.round(p * 100) / 100;
-      return `${Number.isInteger(rounded) ? rounded.toFixed(0) : rounded.toFixed(1)}%`;
+      const dec = Number.isInteger(rounded) ? 0 : (Math.abs(rounded * 10 - Math.round(rounded * 10)) < 1e-6 ? 1 : 2);
+      return `${rounded.toFixed(dec)}%`;
     };
 
     const maxCnt = Math.max(1, ...bins.map(b => b.count));
     const W = 680, H = 310;
-    const pad = { top: 22, right: 18, bottom: 40, left: 36 };
+    const pad = { top: 22, right: 20, bottom: 42, left: 36 };
     const plotW = W - pad.left - pad.right;
     const plotH = H - pad.top - pad.bottom;
     const bw = plotW / bins.length;
@@ -850,42 +975,58 @@
       svg += `<text x="${pad.left - 6}" y="${(y + 4).toFixed(1)}" text-anchor="end" class="axis-text">${t}</text>`;
     }
 
-    // Center 0% reference line (always at index 5)
-    const zeroIdx = BINS_PER_SIDE;
-    const xz = pad.left + zeroIdx * bw;
-    svg += `<line x1="${xz.toFixed(1)}" y1="${pad.top}" x2="${xz.toFixed(1)}" y2="${baseY.toFixed(1)}" stroke="var(--axis-strong)" stroke-width="1" stroke-dasharray="3,3"/>`;
+    if (zeroIdx > 0 && zeroIdx < bins.length) {
+      const xz = pad.left + zeroIdx * bw;
+      svg += `<line x1="${xz.toFixed(1)}" y1="${pad.top}" x2="${xz.toFixed(1)}" y2="${baseY.toFixed(1)}" stroke="var(--axis-strong)" stroke-width="1.1" stroke-dasharray="3,3"/>`;
+    }
 
-    // Strict equal bar width & identical inter-bar gap across all 20 bars (including across 0%)
-    const barGap = 3.5;
-    const barW = Math.max(4, bw - barGap);
+    const barGap = Math.max(3, Math.min(6, bw * 0.14));
+    const barW = Math.max(6, bw - barGap);
     bins.forEach((b, i) => {
       const x = pad.left + i * bw + barGap / 2;
       const h = (b.count / Math.max(1, yHi)) * plotH;
       const y = baseY - h;
-      const fill = i < BINS_PER_SIDE ? '#dc2626' : (color || '#1e40af');
-      svg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="${fill}" opacity="0.84"><title>${fmtBinPct(b.lo)} to ${fmtBinPct(b.hi)}: ${b.count} ${b.count === 1 ? 'month' : 'months'}</title></rect>`;
+      const fill = b.isNeg ? '#dc2626' : (color || '#1e40af');
+      const rangeLbl = b.isTail === 'left'
+        ? `< ${fmtBinPct(b.hi)} (min ${fmtPct(minR, 2)})`
+        : (b.isTail === 'right' ? `> ${fmtBinPct(b.lo)} (max ${fmtPct(maxR, 2)})` : `${fmtBinPct(b.lo)} to ${fmtBinPct(b.hi)}`);
+      svg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="${fill}" opacity="${b.isTail ? '0.68' : '0.86'}"><title>${esc(rangeLbl)}: ${b.count} ${b.count === 1 ? 'month' : 'months'}</title></rect>`;
       if (b.count > 0) {
-        svg += `<text x="${(x + barW / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" text-anchor="middle" class="bar-val-label" style="font-size:9.8px">${b.count}</text>`;
+        svg += `<text x="${(x + barW / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" text-anchor="middle" class="bar-val-label" style="font-size:10px">${b.count}</text>`;
       }
     });
 
-    // Strictly symmetric X-axis boundary ticks & labels centered on 0%
-    const tickLabels = [];
-    let maxLblLen = 0;
+    const boundaryLabels = [];
     for (let k = 0; k <= bins.length; k++) {
-      const lbl = fmtBinPct((k - BINS_PER_SIDE) * binSize);
-      tickLabels.push(lbl);
-      if (lbl.length > maxLblLen) maxLblLen = lbl.length;
+      if (k === 0 && hasLeftTail) {
+        boundaryLabels.push(`≤${fmtBinPct(innerLo)}`);
+      } else if (k === bins.length && hasRightTail) {
+        boundaryLabels.push(`≥${fmtBinPct(innerHi)}`);
+      } else {
+        const bIdx = k < bins.length ? k : bins.length - 1;
+        const val = k < bins.length ? bins[bIdx].lo : bins[bIdx].hi;
+        boundaryLabels.push(Number.isFinite(val) ? fmtBinPct(val) : '');
+      }
     }
-    const labelStep = maxLblLen <= 4 ? 1 : 2;
+    const maxLblLen = Math.max(...boundaryLabels.map(l => l.length));
+    const estPx = maxLblLen * 6.2 + 8;
+    const labelStep = bw >= estPx ? 1 : 2;
     for (let k = 0; k <= bins.length; k++) {
+      if (hasLeftTail && k === 0) continue;
+      if (hasRightTail && k === bins.length) continue;
       const xk = pad.left + k * bw;
       const isZero = k === zeroIdx;
-      const showLabel = (Math.abs(k - zeroIdx) % labelStep === 0);
+      const showLabel = isZero || (Math.abs(k - zeroIdx) % labelStep === 0);
       svg += `<line x1="${xk.toFixed(1)}" y1="${baseY.toFixed(1)}" x2="${xk.toFixed(1)}" y2="${(baseY + (showLabel ? 5 : 3)).toFixed(1)}" stroke="${isZero ? 'var(--text)' : 'var(--axis-strong)'}" stroke-width="${isZero ? 1.3 : 1}"/>`;
-      if (showLabel) {
-        svg += `<text x="${xk.toFixed(1)}" y="${(baseY + 18).toFixed(1)}" text-anchor="middle" class="axis-text" style="font-size:9.8px;${isZero ? 'font-weight:700;fill:var(--text)' : ''}">${tickLabels[k]}</text>`;
+      if (showLabel && boundaryLabels[k]) {
+        svg += `<text x="${xk.toFixed(1)}" y="${(baseY + 18).toFixed(1)}" text-anchor="middle" class="axis-text" style="font-size:10px;${isZero ? 'font-weight:700;fill:var(--text)' : ''}">${esc(boundaryLabels[k])}</text>`;
       }
+    }
+    if (hasLeftTail) {
+      svg += `<text x="${(pad.left + bw / 2).toFixed(1)}" y="${(baseY + 18).toFixed(1)}" text-anchor="middle" class="axis-text" style="font-size:9.5px;fill:#dc2626;font-weight:600">&lt;${esc(fmtBinPct(innerLo))}</text>`;
+    }
+    if (hasRightTail) {
+      svg += `<text x="${(pad.left + (bins.length - 0.5) * bw).toFixed(1)}" y="${(baseY + 18).toFixed(1)}" text-anchor="middle" class="axis-text" style="font-size:9.5px;fill:${color || '#1e40af'};font-weight:600">&gt;${esc(fmtBinPct(innerHi))}</text>`;
     }
 
     svg += '</svg></div>';
@@ -969,8 +1110,12 @@
     const yLo = absMax < 1e-6 ? -0.05 : -Math.ceil((absMax + 1e-9) / step) * step;
     const pctDecimals = step < 0.01 - 1e-9 ? 1 : 0;
 
-    const W = 760, H = 298;
-    const pad = { top: benchAligned ? 26 : 18, right: 20, bottom: 30, left: 48 };
+    const W = 760;
+    const ddLegItems = [{ label: ticker || 'Fund', color: '#dc2626', shape: 'line', dashed: false }];
+    if (benchAligned) ddLegItems.push({ label: benchTicker, color: '#475569', shape: 'line', dashed: true });
+    const ddLeg = layoutBottomLegend(ddLegItems, W - 48 - 20, 10.5);
+    const H = 292 + ddLeg.totalH;
+    const pad = { top: 18, right: 20, bottom: 30 + ddLeg.totalH, left: 48 };
     const plotW = W - pad.left - pad.right;
     const plotH = H - pad.top - pad.bottom;
     const plotBottom = pad.top + plotH;
@@ -996,8 +1141,9 @@
       const idx = Math.round((i / Math.max(1, xCount - 1)) * (dates.length - 1));
       const x = xMap(idx);
       svg += `<line x1="${x.toFixed(1)}" y1="${plotBottom.toFixed(1)}" x2="${x.toFixed(1)}" y2="${(plotBottom + 3.5).toFixed(1)}" stroke="var(--axis-strong)"/>`;
-      svg += `<text x="${x.toFixed(1)}" y="${H - 8}" text-anchor="${i === 0 ? 'start' : (i === xCount - 1 ? 'end' : 'middle')}" class="axis-text" font-size="10.5" style="font-size:10.5px">${dates[idx].slice(0, 7)}</text>`;
+      svg += `<text x="${x.toFixed(1)}" y="${(plotBottom + 18).toFixed(1)}" text-anchor="${i === 0 ? 'start' : (i === xCount - 1 ? 'end' : 'middle')}" class="axis-text" font-size="10.5" style="font-size:10.5px">${dates[idx].slice(0, 7)}</text>`;
     }
+    svg += renderBottomLegendSvg(ddLeg, pad.left, plotW, plotBottom + 25);
 
     // Underwater filled area + crisp line
     const yZero = yMap(0);
@@ -1020,14 +1166,7 @@
       if (bPath) {
         svg += `<path d="${bPath}" fill="none" stroke="#475569" stroke-width="1.5" stroke-dasharray="5,3" stroke-linejoin="round"/>`;
       }
-      // Inline top-left legend for Fund vs Benchmark
-      const legY = 12;
-      let lx = pad.left;
-      svg += `<line x1="${lx}" y1="${legY}" x2="${lx + 14}" y2="${legY}" stroke="#dc2626" stroke-width="2"/>`;
-      svg += `<text x="${lx + 18}" y="${legY + 3.5}" class="axis-text" style="font-size:10.5px;fill:var(--text-sub);font-weight:600">${esc(ticker || 'Fund')}</text>`;
-      lx += 18 + (ticker || 'Fund').length * 6.5 + 16;
-      svg += `<line x1="${lx}" y1="${legY}" x2="${lx + 14}" y2="${legY}" stroke="#475569" stroke-width="1.8" stroke-dasharray="4,2.5"/>`;
-      svg += `<text x="${lx + 18}" y="${legY + 3.5}" class="axis-text" style="font-size:10.5px;fill:var(--text-sub);font-weight:500">${esc(benchTicker)}</text>`;
+
     }
     svg += `<path d="${linePath}" fill="none" stroke="#dc2626" stroke-width="1.6" stroke-linejoin="round"/>`;
 
@@ -1240,8 +1379,11 @@
       });
     }
 
-    const W = 1400, H = 330;
-    const pad = { top: 38, right: 20, bottom: 48, left: 52 };
+    const W = 1400;
+    const stressLegItems = barItems.map(it => ({ label: it.ticker, color: it.color, shape: 'rect' }));
+    const stressLeg = layoutBottomLegend(stressLegItems, W - 52 - 20, 12);
+    const H = 315 + stressLeg.totalH;
+    const pad = { top: 22, right: 20, bottom: 42 + stressLeg.totalH, left: 52 };
     const plotW = W - pad.left - pad.right;
     const plotH = H - pad.top - pad.bottom;
 
@@ -1285,13 +1427,7 @@
       svg += `<text x="${pad.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" class="axis-text" font-size="11.5" style="font-size:11.5px">${lbl}</text>`;
     }
 
-    // Legend at top (matched to table font size ~12px at 1:1 scale)
-    let lx = pad.left;
-    barItems.forEach((item) => {
-      svg += `<rect x="${lx.toFixed(1)}" y="8" width="9" height="9" rx="2" fill="${item.color}"/>`;
-      svg += `<text x="${(lx + 13).toFixed(1)}" y="16.5" fill="var(--text-sub)" font-size="12" font-weight="500" style="font-size:12px">${esc(item.ticker)}</text>`;
-      lx += 13 + item.ticker.length * 7.2 + 16;
-    });
+
 
     // Bars + adaptive 1-decimal % data labels with anti-overlap stagger
     const stressLblFont = Math.max(6.2, Math.min(9.2, (barW + 2) / 3.3));
@@ -1324,8 +1460,9 @@
         svg += `<text x="${lcx.toFixed(1)}" y="${lblY.toFixed(1)}" text-anchor="middle" class="bar-val-label" font-size="${stressLblFont.toFixed(1)}" style="font-size:${stressLblFont.toFixed(1)}px">${lblTxt}</text>`;
       });
       const cx = pad.left + gi * groupW + groupW / 2;
-      svg += `<text x="${cx.toFixed(1)}" y="${(H - 14).toFixed(1)}" text-anchor="middle" class="axis-text" font-size="11.5" style="font-size:11.5px">${esc(r.shortLabel)}</text>`;
+      svg += `<text x="${cx.toFixed(1)}" y="${(pad.top + plotH + 22).toFixed(1)}" text-anchor="middle" class="axis-text" font-size="11.5" style="font-size:11.5px">${esc(r.shortLabel)}</text>`;
     });
+    svg += renderBottomLegendSvg(stressLeg, pad.left, plotW, pad.top + plotH + 34);
 
     svg += '</svg></div>';
     container.innerHTML = svg;

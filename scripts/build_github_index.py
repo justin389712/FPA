@@ -1056,6 +1056,96 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; color: var(--text); }
 .stress-table td.stress-neg-deep { background: rgba(220,38,38,0.19); color: #7f1d1d; font-weight: 600; }
 .stress-summary-row td { background: var(--surface-alt, #f8fafc); border-top: 1.5px solid var(--border); }
 .mono-sm { font-size: 11.5px; font-variant-numeric: tabular-nums; }
+
+/* Enhanced Mobile Responsiveness (<= 900px tablet / <= 640px phone) — Desktop untouched */
+html, body { max-width: 100%; overflow-x: hidden; }
+.card, .subcard, .table-wrap, .chart-wrap { min-width: 0; max-width: 100%; }
+.table-wrap { -webkit-overflow-scrolling: touch; }
+
+@media (max-width: 900px) {
+  .scorecard-table { table-layout: auto; min-width: 740px; font-size: 12px; }
+  .scorecard-table th:nth-child(2), .scorecard-table td:nth-child(2) { min-width: 155px; width: auto; }
+  .fixed-table { min-width: 660px; }
+  .dd-table { min-width: 500px; }
+  .heatmap-table { min-width: 600px; }
+  .stress-table { min-width: 640px; }
+  .drawdown-2col #drawdownTop5Wrap,
+  .monthly-2col #monthlyBestWorst,
+  .monthly-2col #monthlyExcessBestWorst { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .rolling-grid .subcard > .subcard-head {
+    position: static; justify-content: space-between; flex-wrap: wrap;
+    padding: 0; gap: 6px; min-height: 0;
+  }
+  .rolling-grid .subcard > .subcard-head h3 { text-align: left; }
+  .rolling-grid .subcard > .subcard-head > .dl-group {
+    position: static; transform: none; margin-left: auto;
+  }
+  .sc-weights-panel { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .sc-weights-actions { grid-column: 1 / -1; justify-content: space-between; }
+}
+
+@media (max-width: 640px) {
+  .topbar h1 { font-size: 18px; line-height: 1.25; }
+  .card { padding: 11px 10px; border-radius: 10px; }
+  .subcard { padding: 10px 9px; }
+  .card-head { flex-direction: column; align-items: stretch; gap: 8px; }
+  .card-head > div:first-child { width: 100%; }
+  .card-head h2 { font-size: 15.5px; }
+  .subcard-head { flex-wrap: wrap; gap: 6px; }
+  .subcard-head h3 { font-size: 13px; }
+  .sc-controls, .stress-controls { width: 100%; justify-content: flex-start; gap: 6px; }
+  .card-head > .dl-group { align-self: flex-end; }
+  .inline-select { width: 100%; justify-content: space-between; }
+  .inline-select .select { flex: 1; min-width: 0; max-width: 100%; }
+  .stress-cat-bar {
+    flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch;
+    max-width: 100%; scrollbar-width: none; padding-bottom: 2px;
+  }
+  .stress-cat-bar::-webkit-scrollbar { display: none; }
+  .stress-cat-bar .p-btn { flex: 0 0 auto; }
+
+  /* Keep table scrolling smooth on narrow phones without sticky column eating half the viewport */
+  .stress-table .col-sticky-left { position: static !important; min-width: 165px !important; }
+  .fixed-table .col-sticky-left,
+  .info-table-transposed .col-sticky-left { max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
+  .bw-table { min-width: 340px; font-size: 11px; }
+
+  /* Prevent wide SVG charts from shrinking text to unreadable sizes on phones: enable smooth horizontal swipe */
+  #chartCumulative .chart-wrap,
+  #chartAnnual .chart-wrap,
+  #chartDrawdown .chart-wrap,
+  #chartStress .chart-wrap,
+  #chartRollRet .chart-wrap,
+  #chartRollVol .chart-wrap,
+  #chartRollSharpe .chart-wrap,
+  #chartRollBeta .chart-wrap,
+  #chartMonthlyHist .chart-wrap,
+  #chartMonthlyExcessHist .chart-wrap {
+    overflow-x: auto; -webkit-overflow-scrolling: touch;
+    justify-content: flex-start !important; align-items: flex-start;
+  }
+  #chartCumulative .svg-chart { min-width: 540px; height: auto; }
+  #chartAnnual .svg-chart { min-width: 600px; height: auto !important; }
+  #chartDrawdown .svg-chart { min-width: 500px; height: auto; }
+  #chartStress .svg-chart { min-width: 760px; height: auto; }
+  #chartRollRet .svg-chart,
+  #chartRollVol .svg-chart,
+  #chartRollSharpe .svg-chart,
+  #chartRollBeta .svg-chart { min-width: 480px; height: auto; }
+  #chartMonthlyHist .svg-chart,
+  #chartMonthlyExcessHist .svg-chart { min-width: 460px; height: auto; }
+
+  /* Lightbox Zoom Modal & Detail Modal mobile polish */
+  .zoom-box { width: 98vw; height: 92vh; border-radius: 8px; }
+  .zoom-head { flex-wrap: wrap; gap: 6px; padding: 10px 12px; }
+  .zoom-controls { width: 100%; justify-content: flex-end; }
+  .modal-backdrop { padding: 8px; }
+  .modal-box { max-height: 90vh; }
+  .modal-kv th { width: 105px; font-size: 12px; }
+  .modal-kv td { font-size: 12px; }
+  .info-dl { grid-template-columns: 1fr; }
+}
+
 """
 
 html_doc = f"""<!DOCTYPE html>

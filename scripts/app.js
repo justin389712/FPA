@@ -42,7 +42,6 @@
     { key: 'shareInceptionDate', label: 'Share Class Inception' },
     { key: 'aum', label: 'AUM' },
     { key: 'manager', label: 'Fund Manager' },
-    { key: 'managementFee', label: 'Management Fee' },
     { key: 'expenseRatio', label: 'Expense Ratio' },
     { key: 'isinCusip', label: 'ISIN / CUSIP' },
     { key: 'morningstarRating', label: 'Morningstar' }

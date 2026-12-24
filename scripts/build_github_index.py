@@ -1201,7 +1201,8 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; color: var(--text); }
 .mono-sm { font-size: 11.5px; font-variant-numeric: tabular-nums; }
 
 /* Enhanced Mobile Responsiveness (<= 900px tablet / <= 640px phone) — Desktop untouched */
-html, body { max-width: 100%; overflow-x: hidden; }
+html, body { max-width: 100%; overflow-x: hidden; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+input, select, textarea, button { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .card, .subcard, .table-wrap, .chart-wrap { min-width: 0; max-width: 100%; }
 .table-wrap { -webkit-overflow-scrolling: touch; }
 
@@ -1345,7 +1346,7 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
 
 
 
-.info-table-transposed thead th { text-align: center; vertical-align: middle; }
+.info-table-transposed thead th, .info-table-transposed tbody td { text-align: left !important; vertical-align: middle !important; }
 .info-table-transposed th.ff-col-accInc { white-space: nowrap; min-width: 74px; }
 .info-table-transposed th.ff-col-fundInceptionDate { white-space: nowrap; min-width: 108px; }
 .info-table-transposed th.ff-col-shareInceptionDate { min-width: 108px; }

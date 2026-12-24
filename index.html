@@ -370,14 +370,14 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; color: var(--text); }
 .svg-chart { width: 100%; height: auto; display: block; }
 .svg-chart-fixed { display: block; }
 .chart-scroll-x { width: 100%; overflow-x: auto; }
-.axis-text { font-size: 11px; fill: var(--text-muted); font-variant-numeric: tabular-nums; }
+.axis-text { font-size: 11px; fill: #000000; font-variant-numeric: tabular-nums; }
 .axis-text.rolling-axis { font-size: 10.5px; }
-.axis-title { font-size: 11.5px; fill: var(--text-sub); font-weight: 500; }
-.axis-partial { fill: #b45309; font-weight: 600; }
+.axis-title { font-size: 11.5px; fill: #000000; font-weight: 500; }
+.axis-partial { fill: #000000; font-weight: 600; }
 .axis-sub { font-size: 9.5px; fill: #b45309; }
 .end-label { font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .scatter-label { font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.bar-val-label { font-size: 9.5px; fill: var(--text-sub); font-variant-numeric: tabular-nums; }
+.bar-val-label { font-size: 9.5px; fill: #000000; font-variant-numeric: tabular-nums; }
 .chart-empty {
   padding: 28px 14px; text-align: center; color: var(--text-muted);
   background: var(--surface-sub); border: 1px dashed var(--border-strong); border-radius: 8px; font-size: 13px;
@@ -390,7 +390,7 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; color: var(--text); }
 .tt-date { font-weight: 600; margin-bottom: 4px; border-bottom: 1px solid rgba(255,255,255,0.16); padding-bottom: 3px; }
 .tt-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 1px 0; font-variant-numeric: tabular-nums; }
 .tt-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
-.legend-inline { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--text-sub); }
+.legend-inline { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: #000000; }
 .legend-inline i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
 .roll-pos-table-wrap {
   width: 100%;
@@ -859,6 +859,61 @@ html, body { max-width: 100%; overflow-x: hidden; }
   .info-dl { grid-template-columns: 1fr; }
 }
 
+/* Mobile Polish Pass v2 (<= 900px tablet / <= 640px phone) — Desktop (>900px) untouched */
+button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
+@media (max-width: 900px) {
+  .stress-legend-bar { flex-wrap: wrap; gap: 8px 14px; padding: 8px 6px 2px; font-size: 11.5px; color: #000000; }
+  .roll-pos-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
+  .card-head { gap: 8px; }
+}
+@media (max-width: 640px) {
+  #app { padding: 8px 8px max(32px, env(safe-area-inset-bottom)); }
+  .dl-group { display: inline-flex; flex-wrap: nowrap; gap: 4px; align-items: center; }
+  .dl-group .btn, .btn-sm {
+    min-height: 30px !important;
+    padding: 4px 8px !important;
+    font-size: 11px !important;
+    line-height: 1.2;
+  }
+  .topbar-title-row, .topbar-sub { flex-wrap: wrap; gap: 4px 8px; }
+  .fund-chips-wrap, .chip-group { gap: 6px; }
+  .fund-chip { font-size: 12px; padding: 5px 9px; min-height: 32px; }
+  .badge, .pill, .period-note, .chart-note {
+    max-width: 100%;
+    white-space: normal;
+    word-break: break-word;
+    line-height: 1.4;
+  }
+  .roll-pos-table { font-size: 10.5px; }
+  .roll-pos-table th, .roll-pos-table td { padding: 4px 3px; }
+  .roll-pos-table .roll-bm-sub { font-size: 9px; }
+  .stress-scroll-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
+  #chartStress .svg-chart { min-width: 0; }
+  .stress-legend-bar {
+    flex-wrap: wrap; justify-content: center;
+    gap: 6px 12px; font-size: 11px; color: #000000;
+  }
+  #chartScatter .svg-chart { width: 100%; min-width: 0; height: auto; }
+  #chartMonthlyHist .svg-chart,
+  #chartMonthlyExcessHist .svg-chart { min-width: 440px; height: auto; }
+  .table-wrap {
+    position: relative;
+    border-radius: 8px;
+    background:
+      linear-gradient(to right, #ffffff 25%, rgba(255,255,255,0)) left center / 24px 100%,
+      linear-gradient(to left, #ffffff 25%, rgba(255,255,255,0)) right center / 24px 100%,
+      radial-gradient(farthest-side at 0 50%, rgba(15,23,42,0.12), rgba(15,23,42,0)) left center / 10px 100%,
+      radial-gradient(farthest-side at 100% 50%, rgba(15,23,42,0.12), rgba(15,23,42,0)) right center / 10px 100%;
+    background-repeat: no-repeat;
+    background-attachment: local, local, scroll, scroll;
+  }
+  .fixed-table .col-sticky-left,
+  .info-table-transposed .col-sticky-left { max-width: 118px; font-size: 11.5px; }
+  .zoom-box { width: 98vw; height: 90dvh; border-radius: 8px; }
+  .modal-box { max-height: 88dvh; }
+}
+
+
 </style>
 </head>
 <body>
@@ -929,14 +984,14 @@ html, body { max-width: 100%; overflow-x: hidden; }
         { key: 'annActiveReturn', zh: '年化主动收益', en: 'Active Return (Annualized)', freq: 'Daily', fmt: 'pct' },
         { key: 'annTrackingError', zh: '年化跟踪误差', en: 'Tracking Error (Annualized)', freq: 'Monthly', fmt: 'pct' },
         { key: 'battingAverage', zh: '月度跑赢基准占比', en: 'Batting Average (% Outperforming Months)', freq: 'Monthly', fmt: 'pct' },
-        { key: 'beta', zh: '贝塔', en: 'Beta', freq: 'Monthly', fmt: 'num3' },
-        { key: 'rSquared', zh: '决定系数', en: 'R-Squared (R²)', freq: 'Monthly', fmt: 'num3' },
-        { key: 'correlation', zh: '相关系数', en: 'Correlation', freq: 'Monthly', fmt: 'num3' },
+        { key: 'beta', zh: '贝塔', en: 'Beta', freq: 'Monthly', fmt: 'num2' },
+        { key: 'rSquared', zh: '决定系数', en: 'R-Squared (R²)', freq: 'Monthly', fmt: 'pct1' },
+        { key: 'correlation', zh: '相关系数', en: 'Correlation', freq: 'Monthly', fmt: 'num2' },
         { key: 'treynorRatio', zh: '特雷诺比率', en: 'Treynor Ratio', freq: 'Monthly', fmt: 'num2' },
-        { key: 'bullBeta', zh: '上涨贝塔', en: 'Bull Beta', freq: 'Monthly', fmt: 'num3' },
-        { key: 'bearBeta', zh: '下跌贝塔', en: 'Bear Beta', freq: 'Monthly', fmt: 'num3' },
-        { key: 'upsideCaptureRatio', zh: '上涨捕获率', en: 'Upside Capture Ratio', freq: 'Monthly', fmt: 'ratioPct' },
-        { key: 'downsideCaptureRatio', zh: '下跌捕获率', en: 'Downside Capture Ratio', freq: 'Monthly', fmt: 'ratioPct' },
+        { key: 'bullBeta', zh: '上涨贝塔', en: 'Bull Beta', freq: 'Monthly', fmt: 'num2' },
+        { key: 'bearBeta', zh: '下跌贝塔', en: 'Bear Beta', freq: 'Monthly', fmt: 'num2' },
+        { key: 'upsideCaptureRatio', zh: '上涨捕获率', en: 'Upside Capture Ratio', freq: 'Monthly', fmt: 'pct1' },
+        { key: 'downsideCaptureRatio', zh: '下跌捕获率', en: 'Downside Capture Ratio', freq: 'Monthly', fmt: 'pct1' },
         { key: 'captureRatioUpDown', zh: '上下行捕获比', en: 'Capture Ratio (Up/Down)', freq: 'Monthly', fmt: 'num2' }
       ]
     },
@@ -945,8 +1000,8 @@ html, body { max-width: 100%; overflow-x: hidden; }
       zh: '月度收益分布与一致性',
       en: 'Monthly Distribution & Consistency',
       rows: [
-        { key: 'monthlyHitRatio', zh: '月度胜率', en: 'Monthly Hit Ratio (% Positive)', freq: 'Monthly', fmt: 'pct' },
-        { key: 'pctPositiveYears', zh: '正收益自然年占比', en: '% Positive Calendar Years', freq: 'Annual', fmt: 'pct' },
+        { key: 'monthlyHitRatio', zh: '月度胜率', en: 'Monthly Hit Ratio (% Positive)', freq: 'Monthly', fmt: 'pct1' },
+        { key: 'pctPositiveYears', zh: '正收益自然年占比', en: '% Positive Calendar Years', freq: 'Annual', fmt: 'pct1' },
         { key: 'monthlyWinLossRatio', zh: '月度盈亏比', en: 'Win / Loss Ratio (Monthly)', freq: 'Monthly', fmt: 'num2' },
         { key: 'fundMeanMonthlyReturn', zh: '月均回报', en: 'Mean Monthly Return', freq: 'Monthly', fmt: 'pct' },
         { key: 'fundMeanPositiveMonthlyReturn', zh: '上涨月均回报', en: 'Mean Positive Month', freq: 'Monthly', fmt: 'pct' },
@@ -4225,7 +4280,7 @@ html, body { max-width: 100%; overflow-x: hidden; }
         } else {
           out += `<rect x="${lx.toFixed(1)}" y="${(cy - 4.5).toFixed(1)}" width="9" height="9" rx="2" fill="${it.color}"/>`;
         }
-        out += `<text x="${(lx + it.swatchW + 5).toFixed(1)}" y="${(cy + 3.6).toFixed(1)}" class="axis-text" font-size="${fs}" style="font-size:${fs}px;fill:var(--text-sub);font-weight:500">${esc(it.label)}</text>`;
+        out += `<text x="${(lx + it.swatchW + 5).toFixed(1)}" y="${(cy + 3.6).toFixed(1)}" class="axis-text" font-size="${fs}" style="font-size:${fs}px;fill:#000000;font-weight:500">${esc(it.label)}</text>`;
         lx += it.iw;
       }
     });
@@ -4376,7 +4431,7 @@ html, body { max-width: 100%; overflow-x: hidden; }
     // End labels with collision avoidance
     const placed = resolveLabelCollisions(endLabels, 14, pad.top + 8, H - pad.bottom - 4);
     for (const lb of placed) {
-      svg += `<text x="${W - pad.right + 7}" y="${(lb.y + 4).toFixed(1)}" fill="${lb.color}" class="end-label" font-size="${endFontPx}" style="font-size:${endFontPx}px">${esc(lb.text)}</text>`;
+      svg += `<text x="${W - pad.right + 7}" y="${(lb.y + 4).toFixed(1)}" fill="#000000" class="end-label" font-size="${endFontPx}" style="font-size:${endFontPx}px">${esc(lb.text)}</text>`;
     }
 
     // Hover overlay
@@ -4659,8 +4714,8 @@ html, body { max-width: 100%; overflow-x: hidden; }
       const tip = `${d.fullName} | Annualized Return: ${fmtPct(d.p.cagr, 1)} | Annualized Volatility: ${fmtPctNoSign(d.p.vol, 1)}`;
       svg += `<g><title>${esc(tip)}</title>`;
       svg += `<rect x="${box.x.toFixed(1)}" y="${box.y.toFixed(1)}" width="${box.w.toFixed(1)}" height="${box.h.toFixed(1)}" rx="4" fill="rgba(255,255,255,0.92)" stroke="${d.color}" stroke-width="0.75" stroke-opacity="0.45"/>`;
-      svg += `<text x="${midX.toFixed(1)}" y="${(box.y + 10.8).toFixed(1)}" text-anchor="middle" fill="${d.color}" font-size="${d.f1}" font-weight="700" style="font-size:${d.f1}px;font-weight:700">${esc(d.line1)}</text>`;
-      svg += `<text x="${midX.toFixed(1)}" y="${(box.y + 21.2).toFixed(1)}" text-anchor="middle" fill="var(--text-sub)" font-size="9" style="font-size:9px;font-variant-numeric:tabular-nums">${esc(d.line2)}</text>`;
+      svg += `<text x="${midX.toFixed(1)}" y="${(box.y + 10.8).toFixed(1)}" text-anchor="middle" fill="#000000" font-size="${d.f1}" font-weight="700" style="font-size:${d.f1}px;font-weight:700">${esc(d.line1)}</text>`;
+      svg += `<text x="${midX.toFixed(1)}" y="${(box.y + 21.2).toFixed(1)}" text-anchor="middle" fill="#000000" font-size="9" style="font-size:9px;font-variant-numeric:tabular-nums">${esc(d.line2)}</text>`;
       svg += `</g>`;
     });
 
@@ -4777,7 +4832,7 @@ html, body { max-width: 100%; overflow-x: hidden; }
       svg += `<text x="${(gx + groupW / 2).toFixed(1)}" y="${(yAxisBottom + 20).toFixed(1)}" text-anchor="middle" class="axis-text ${ym.isPartial ? 'axis-partial' : ''}">${esc(ym.year)}</text>`;
       if (ym.isPartial) {
         const pr = ym.partialRange || `${(ym.firstDt || ym.baseDt || '').slice(5, 7)}/${(ym.firstDt || ym.baseDt || '').slice(8, 10)}-${(ym.endDt || '').slice(5, 7)}/${(ym.endDt || '').slice(8, 10)}`;
-        svg += `<text x="${(gx + groupW / 2).toFixed(1)}" y="${(yAxisBottom + 33).toFixed(1)}" text-anchor="middle" class="axis-sub">${esc(pr)}</text>`;
+        svg += `<text x="${(gx + groupW / 2).toFixed(1)}" y="${(yAxisBottom + 33).toFixed(1)}" text-anchor="middle" class="axis-sub" font-size="9" fill="#000000" style="font-size:9px;fill:#000000">${esc(pr)}</text>`;
       }
     }
     svg += renderBottomLegendSvg(annLeg, pad.left, plotW, pad.top + plotH + 52);
@@ -5053,7 +5108,8 @@ html, body { max-width: 100%; overflow-x: hidden; }
     }
 
     const coreAbs = Math.max(Math.abs(coreLo), Math.abs(coreHi), 0.001);
-    const sideBins = 10;
+    // 9 bins per side: 8 inner symmetric bins + 1 outer tail bin (< -X% / > +X%)
+    const sideBins = 8;
     const NICE_STEPS = [0.0005, 0.001, 0.0015, 0.002, 0.0025, 0.003, 0.004, 0.005, 0.006, 0.0075, 0.01, 0.0125, 0.015, 0.02, 0.025, 0.03, 0.04, 0.05, 0.06, 0.08, 0.10];
     let binSize = NICE_STEPS[NICE_STEPS.length - 1];
     for (const step of NICE_STEPS) {
@@ -5068,11 +5124,8 @@ html, body { max-width: 100%; overflow-x: hidden; }
     const innerLo = -sideBins * binSize;
     const innerHi = sideBins * binSize;
 
-    const leftOutliers = rets.filter(r => r < innerLo - 1e-12);
-    const rightOutliers = rets.filter(r => r > innerHi + 1e-12);
-    const hasAnyTail = leftOutliers.length > 0 || rightOutliers.length > 0;
-    const hasLeftTail = hasAnyTail;
-    const hasRightTail = hasAnyTail;
+    const hasLeftTail = true;
+    const hasRightTail = true;
 
     const bins = [];
     if (hasLeftTail) {
@@ -5171,23 +5224,24 @@ html, body { max-width: 100%; overflow-x: hidden; }
     }
     const maxLblLen = Math.max(...boundaryLabels.map(l => l.length));
     const estPx = maxLblLen * 6.2 + 8;
-    const labelStep = bw >= estPx ? 1 : (bw * 2 >= estPx ? 2 : 5);
+    const labelStep = bw >= estPx ? 1 : (bw * 2 >= estPx ? 2 : 4);
     for (let k = 0; k <= bins.length; k++) {
       if (hasLeftTail && k === 0) continue;
       if (hasRightTail && k === bins.length) continue;
       const xk = pad.left + k * bw;
       const isZero = k === zeroIdx;
-      const showLabel = isZero || (Math.abs(k - zeroIdx) % labelStep === 0);
-      svg += `<line x1="${xk.toFixed(1)}" y1="${baseY.toFixed(1)}" x2="${xk.toFixed(1)}" y2="${(baseY + (showLabel ? 5 : 3)).toFixed(1)}" stroke="${isZero ? 'var(--text)' : 'var(--axis-strong)'}" stroke-width="${isZero ? 1.3 : 1}"/>`;
+      const isOuterEdge = (hasLeftTail && k === 1) || (hasRightTail && k === bins.length - 1);
+      const showLabel = !isOuterEdge && (isZero || (Math.abs(k - zeroIdx) % labelStep === 0));
+      svg += `<line x1="${xk.toFixed(1)}" y1="${baseY.toFixed(1)}" x2="${xk.toFixed(1)}" y2="${(baseY + (showLabel ? 5 : 3)).toFixed(1)}" stroke="${isZero ? '#000000' : 'var(--axis-strong)'}" stroke-width="${isZero ? 1.3 : 1}"/>`;
       if (showLabel && boundaryLabels[k]) {
-        svg += `<text x="${xk.toFixed(1)}" y="${(baseY + 18).toFixed(1)}" text-anchor="middle" class="axis-text" style="font-size:10px;${isZero ? 'font-weight:700;fill:var(--text)' : ''}">${esc(boundaryLabels[k])}</text>`;
+        svg += `<text x="${xk.toFixed(1)}" y="${(baseY + 18).toFixed(1)}" text-anchor="middle" class="axis-text" style="font-size:10px;fill:#000000;${isZero ? 'font-weight:700;' : ''}">${esc(boundaryLabels[k])}</text>`;
       }
     }
     if (hasLeftTail) {
-      svg += `<text x="${(pad.left + bw / 2).toFixed(1)}" y="${(baseY + 18).toFixed(1)}" text-anchor="middle" class="axis-text" style="font-size:9.5px;fill:#dc2626;font-weight:600">&lt;${esc(fmtBinPct(innerLo))}</text>`;
+      svg += `<text x="${(pad.left + bw / 2).toFixed(1)}" y="${(baseY + 18).toFixed(1)}" text-anchor="middle" class="axis-text" style="font-size:9.5px;fill:#000000;font-weight:600">&lt;${esc(fmtBinPct(innerLo))}</text>`;
     }
     if (hasRightTail) {
-      svg += `<text x="${(pad.left + (bins.length - 0.5) * bw).toFixed(1)}" y="${(baseY + 18).toFixed(1)}" text-anchor="middle" class="axis-text" style="font-size:9.5px;fill:${color || '#1e40af'};font-weight:600">&gt;${esc(fmtBinPct(innerHi))}</text>`;
+      svg += `<text x="${(pad.left + (bins.length - 0.5) * bw).toFixed(1)}" y="${(baseY + 18).toFixed(1)}" text-anchor="middle" class="axis-text" style="font-size:9.5px;fill:#000000;font-weight:600">&gt;${esc(fmtBinPct(innerHi))}</text>`;
     }
 
     svg += '</svg></div>';
@@ -5417,7 +5471,7 @@ html, body { max-width: 100%; overflow-x: hidden; }
     placements.forEach(({ pt, box }) => {
       const isTop1 = pt.rank === 1;
       svg += `<rect x="${box.x1.toFixed(1)}" y="${box.y1.toFixed(1)}" width="${box.w.toFixed(1)}" height="${box.h.toFixed(1)}" rx="3.5" fill="rgba(255,255,255,0.93)" stroke="${isTop1 ? '#dc2626' : '#fca5a5'}" stroke-width="${isTop1 ? '1.0' : '0.85'}"/>`;
-      svg += `<text x="${box.cx.toFixed(1)}" y="${(box.cy + 3.4).toFixed(1)}" text-anchor="middle" fill="${isTop1 ? '#991b1b' : '#b91c1c'}" font-size="9.8" font-weight="${isTop1 ? '700' : '600'}" style="font-size:9.8px;font-weight:${isTop1 ? '700' : '600'};font-variant-numeric:tabular-nums">${pt.label}</text>`;
+      svg += `<text x="${box.cx.toFixed(1)}" y="${(box.cy + 3.4).toFixed(1)}" text-anchor="middle" fill="#000000" font-size="9.8" font-weight="${isTop1 ? '700' : '600'}" style="font-size:9.8px;font-weight:${isTop1 ? '700' : '600'};font-variant-numeric:tabular-nums">${pt.label}</text>`;
     });
 
     // Hover crosshair + dot + tooltip
@@ -6107,6 +6161,7 @@ html, body { max-width: 100%; overflow-x: hidden; }
     const v = cell.value;
     switch (rowDef.fmt) {
       case 'pct': return `${(v * 100).toFixed(2)}%`;
+      case 'pct1': return `${(v * 100).toFixed(1)}%`;
       case 'pct4': return `${(v * 100).toFixed(4)}%`;
       case 'num2': return Number(v).toFixed(2);
       case 'num3': return Number(v).toFixed(3);
@@ -6189,13 +6244,22 @@ html, body { max-width: 100%; overflow-x: hidden; }
     clone.querySelectorAll('text').forEach(t => {
       if (!t.getAttribute('font-family')) t.setAttribute('font-family', '"Microsoft YaHei", "微软雅黑", sans-serif');
       const cls = t.getAttribute('class') || '';
-      if (cls.includes('axis-text')) {
-        if (!t.getAttribute('fill')) t.setAttribute('fill', vars['--text-muted']);
+      if (cls.includes('axis-sub')) {
+        if (!t.getAttribute('fill')) t.setAttribute('fill', '#000000');
+        if (!t.getAttribute('font-size')) t.setAttribute('font-size', '9');
+      } else if (cls.includes('axis-text')) {
+        if (!t.getAttribute('fill')) t.setAttribute('fill', '#000000');
         if (!t.getAttribute('font-size')) t.setAttribute('font-size', '11');
+        if (cls.includes('axis-partial') && !t.getAttribute('font-weight')) t.setAttribute('font-weight', '600');
       } else if (cls.includes('axis-title')) {
-        if (!t.getAttribute('fill')) t.setAttribute('fill', vars['--text-sub']);
+        if (!t.getAttribute('fill')) t.setAttribute('fill', '#000000');
         if (!t.getAttribute('font-size')) t.setAttribute('font-size', '11.5');
+        if (!t.getAttribute('font-weight')) t.setAttribute('font-weight', '500');
+      } else if (cls.includes('bar-val-label')) {
+        if (!t.getAttribute('fill')) t.setAttribute('fill', '#000000');
+        if (!t.getAttribute('font-size')) t.setAttribute('font-size', '9.5');
       } else if (cls.includes('end-label') || cls.includes('bar-label') || cls.includes('line-end-label') || cls.includes('scatter-label')) {
+        if (!t.getAttribute('fill')) t.setAttribute('fill', '#000000');
         if (!t.getAttribute('font-size')) t.setAttribute('font-size', '11');
         if (!t.getAttribute('font-weight')) t.setAttribute('font-weight', '600');
       }

@@ -117,7 +117,7 @@
         } else {
           out += `<rect x="${lx.toFixed(1)}" y="${(cy - 4.5).toFixed(1)}" width="9" height="9" rx="2" fill="${it.color}"/>`;
         }
-        out += `<text x="${(lx + it.swatchW + 5).toFixed(1)}" y="${(cy + 3.6).toFixed(1)}" class="axis-text" font-size="${fs}" style="font-size:${fs}px;fill:var(--text-sub);font-weight:500">${esc(it.label)}</text>`;
+        out += `<text x="${(lx + it.swatchW + 5).toFixed(1)}" y="${(cy + 3.6).toFixed(1)}" class="axis-text" font-size="${fs}" style="font-size:${fs}px;fill:#000000;font-weight:500">${esc(it.label)}</text>`;
         lx += it.iw;
       }
     });
@@ -268,7 +268,7 @@
     // End labels with collision avoidance
     const placed = resolveLabelCollisions(endLabels, 14, pad.top + 8, H - pad.bottom - 4);
     for (const lb of placed) {
-      svg += `<text x="${W - pad.right + 7}" y="${(lb.y + 4).toFixed(1)}" fill="${lb.color}" class="end-label" font-size="${endFontPx}" style="font-size:${endFontPx}px">${esc(lb.text)}</text>`;
+      svg += `<text x="${W - pad.right + 7}" y="${(lb.y + 4).toFixed(1)}" fill="#000000" class="end-label" font-size="${endFontPx}" style="font-size:${endFontPx}px">${esc(lb.text)}</text>`;
     }
 
     // Hover overlay
@@ -551,8 +551,8 @@
       const tip = `${d.fullName} | Annualized Return: ${fmtPct(d.p.cagr, 1)} | Annualized Volatility: ${fmtPctNoSign(d.p.vol, 1)}`;
       svg += `<g><title>${esc(tip)}</title>`;
       svg += `<rect x="${box.x.toFixed(1)}" y="${box.y.toFixed(1)}" width="${box.w.toFixed(1)}" height="${box.h.toFixed(1)}" rx="4" fill="rgba(255,255,255,0.92)" stroke="${d.color}" stroke-width="0.75" stroke-opacity="0.45"/>`;
-      svg += `<text x="${midX.toFixed(1)}" y="${(box.y + 10.8).toFixed(1)}" text-anchor="middle" fill="${d.color}" font-size="${d.f1}" font-weight="700" style="font-size:${d.f1}px;font-weight:700">${esc(d.line1)}</text>`;
-      svg += `<text x="${midX.toFixed(1)}" y="${(box.y + 21.2).toFixed(1)}" text-anchor="middle" fill="var(--text-sub)" font-size="9" style="font-size:9px;font-variant-numeric:tabular-nums">${esc(d.line2)}</text>`;
+      svg += `<text x="${midX.toFixed(1)}" y="${(box.y + 10.8).toFixed(1)}" text-anchor="middle" fill="#000000" font-size="${d.f1}" font-weight="700" style="font-size:${d.f1}px;font-weight:700">${esc(d.line1)}</text>`;
+      svg += `<text x="${midX.toFixed(1)}" y="${(box.y + 21.2).toFixed(1)}" text-anchor="middle" fill="#000000" font-size="9" style="font-size:9px;font-variant-numeric:tabular-nums">${esc(d.line2)}</text>`;
       svg += `</g>`;
     });
 
@@ -669,7 +669,7 @@
       svg += `<text x="${(gx + groupW / 2).toFixed(1)}" y="${(yAxisBottom + 20).toFixed(1)}" text-anchor="middle" class="axis-text ${ym.isPartial ? 'axis-partial' : ''}">${esc(ym.year)}</text>`;
       if (ym.isPartial) {
         const pr = ym.partialRange || `${(ym.firstDt || ym.baseDt || '').slice(5, 7)}/${(ym.firstDt || ym.baseDt || '').slice(8, 10)}-${(ym.endDt || '').slice(5, 7)}/${(ym.endDt || '').slice(8, 10)}`;
-        svg += `<text x="${(gx + groupW / 2).toFixed(1)}" y="${(yAxisBottom + 33).toFixed(1)}" text-anchor="middle" class="axis-sub">${esc(pr)}</text>`;
+        svg += `<text x="${(gx + groupW / 2).toFixed(1)}" y="${(yAxisBottom + 33).toFixed(1)}" text-anchor="middle" class="axis-sub" font-size="9" fill="#000000" style="font-size:9px;fill:#000000">${esc(pr)}</text>`;
       }
     }
     svg += renderBottomLegendSvg(annLeg, pad.left, plotW, pad.top + plotH + 52);
@@ -945,7 +945,8 @@
     }
 
     const coreAbs = Math.max(Math.abs(coreLo), Math.abs(coreHi), 0.001);
-    const sideBins = 10;
+    // 9 bins per side: 8 inner symmetric bins + 1 outer tail bin (< -X% / > +X%)
+    const sideBins = 8;
     const NICE_STEPS = [0.0005, 0.001, 0.0015, 0.002, 0.0025, 0.003, 0.004, 0.005, 0.006, 0.0075, 0.01, 0.0125, 0.015, 0.02, 0.025, 0.03, 0.04, 0.05, 0.06, 0.08, 0.10];
     let binSize = NICE_STEPS[NICE_STEPS.length - 1];
     for (const step of NICE_STEPS) {
@@ -960,11 +961,8 @@
     const innerLo = -sideBins * binSize;
     const innerHi = sideBins * binSize;
 
-    const leftOutliers = rets.filter(r => r < innerLo - 1e-12);
-    const rightOutliers = rets.filter(r => r > innerHi + 1e-12);
-    const hasAnyTail = leftOutliers.length > 0 || rightOutliers.length > 0;
-    const hasLeftTail = hasAnyTail;
-    const hasRightTail = hasAnyTail;
+    const hasLeftTail = true;
+    const hasRightTail = true;
 
     const bins = [];
     if (hasLeftTail) {
@@ -1063,23 +1061,24 @@
     }
     const maxLblLen = Math.max(...boundaryLabels.map(l => l.length));
     const estPx = maxLblLen * 6.2 + 8;
-    const labelStep = bw >= estPx ? 1 : (bw * 2 >= estPx ? 2 : 5);
+    const labelStep = bw >= estPx ? 1 : (bw * 2 >= estPx ? 2 : 4);
     for (let k = 0; k <= bins.length; k++) {
       if (hasLeftTail && k === 0) continue;
       if (hasRightTail && k === bins.length) continue;
       const xk = pad.left + k * bw;
       const isZero = k === zeroIdx;
-      const showLabel = isZero || (Math.abs(k - zeroIdx) % labelStep === 0);
-      svg += `<line x1="${xk.toFixed(1)}" y1="${baseY.toFixed(1)}" x2="${xk.toFixed(1)}" y2="${(baseY + (showLabel ? 5 : 3)).toFixed(1)}" stroke="${isZero ? 'var(--text)' : 'var(--axis-strong)'}" stroke-width="${isZero ? 1.3 : 1}"/>`;
+      const isOuterEdge = (hasLeftTail && k === 1) || (hasRightTail && k === bins.length - 1);
+      const showLabel = !isOuterEdge && (isZero || (Math.abs(k - zeroIdx) % labelStep === 0));
+      svg += `<line x1="${xk.toFixed(1)}" y1="${baseY.toFixed(1)}" x2="${xk.toFixed(1)}" y2="${(baseY + (showLabel ? 5 : 3)).toFixed(1)}" stroke="${isZero ? '#000000' : 'var(--axis-strong)'}" stroke-width="${isZero ? 1.3 : 1}"/>`;
       if (showLabel && boundaryLabels[k]) {
-        svg += `<text x="${xk.toFixed(1)}" y="${(baseY + 18).toFixed(1)}" text-anchor="middle" class="axis-text" style="font-size:10px;${isZero ? 'font-weight:700;fill:var(--text)' : ''}">${esc(boundaryLabels[k])}</text>`;
+        svg += `<text x="${xk.toFixed(1)}" y="${(baseY + 18).toFixed(1)}" text-anchor="middle" class="axis-text" style="font-size:10px;fill:#000000;${isZero ? 'font-weight:700;' : ''}">${esc(boundaryLabels[k])}</text>`;
       }
     }
     if (hasLeftTail) {
-      svg += `<text x="${(pad.left + bw / 2).toFixed(1)}" y="${(baseY + 18).toFixed(1)}" text-anchor="middle" class="axis-text" style="font-size:9.5px;fill:#dc2626;font-weight:600">&lt;${esc(fmtBinPct(innerLo))}</text>`;
+      svg += `<text x="${(pad.left + bw / 2).toFixed(1)}" y="${(baseY + 18).toFixed(1)}" text-anchor="middle" class="axis-text" style="font-size:9.5px;fill:#000000;font-weight:600">&lt;${esc(fmtBinPct(innerLo))}</text>`;
     }
     if (hasRightTail) {
-      svg += `<text x="${(pad.left + (bins.length - 0.5) * bw).toFixed(1)}" y="${(baseY + 18).toFixed(1)}" text-anchor="middle" class="axis-text" style="font-size:9.5px;fill:${color || '#1e40af'};font-weight:600">&gt;${esc(fmtBinPct(innerHi))}</text>`;
+      svg += `<text x="${(pad.left + (bins.length - 0.5) * bw).toFixed(1)}" y="${(baseY + 18).toFixed(1)}" text-anchor="middle" class="axis-text" style="font-size:9.5px;fill:#000000;font-weight:600">&gt;${esc(fmtBinPct(innerHi))}</text>`;
     }
 
     svg += '</svg></div>';
@@ -1309,7 +1308,7 @@
     placements.forEach(({ pt, box }) => {
       const isTop1 = pt.rank === 1;
       svg += `<rect x="${box.x1.toFixed(1)}" y="${box.y1.toFixed(1)}" width="${box.w.toFixed(1)}" height="${box.h.toFixed(1)}" rx="3.5" fill="rgba(255,255,255,0.93)" stroke="${isTop1 ? '#dc2626' : '#fca5a5'}" stroke-width="${isTop1 ? '1.0' : '0.85'}"/>`;
-      svg += `<text x="${box.cx.toFixed(1)}" y="${(box.cy + 3.4).toFixed(1)}" text-anchor="middle" fill="${isTop1 ? '#991b1b' : '#b91c1c'}" font-size="9.8" font-weight="${isTop1 ? '700' : '600'}" style="font-size:9.8px;font-weight:${isTop1 ? '700' : '600'};font-variant-numeric:tabular-nums">${pt.label}</text>`;
+      svg += `<text x="${box.cx.toFixed(1)}" y="${(box.cy + 3.4).toFixed(1)}" text-anchor="middle" fill="#000000" font-size="9.8" font-weight="${isTop1 ? '700' : '600'}" style="font-size:9.8px;font-weight:${isTop1 ? '700' : '600'};font-variant-numeric:tabular-nums">${pt.label}</text>`;
     });
 
     // Hover crosshair + dot + tooltip

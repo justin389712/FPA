@@ -452,6 +452,7 @@
     const v = cell.value;
     switch (rowDef.fmt) {
       case 'pct': return `${(v * 100).toFixed(2)}%`;
+      case 'pct1': return `${(v * 100).toFixed(1)}%`;
       case 'pct4': return `${(v * 100).toFixed(4)}%`;
       case 'num2': return Number(v).toFixed(2);
       case 'num3': return Number(v).toFixed(3);
@@ -534,13 +535,22 @@
     clone.querySelectorAll('text').forEach(t => {
       if (!t.getAttribute('font-family')) t.setAttribute('font-family', '"Microsoft YaHei", "微软雅黑", sans-serif');
       const cls = t.getAttribute('class') || '';
-      if (cls.includes('axis-text')) {
-        if (!t.getAttribute('fill')) t.setAttribute('fill', vars['--text-muted']);
+      if (cls.includes('axis-sub')) {
+        if (!t.getAttribute('fill')) t.setAttribute('fill', '#000000');
+        if (!t.getAttribute('font-size')) t.setAttribute('font-size', '9');
+      } else if (cls.includes('axis-text')) {
+        if (!t.getAttribute('fill')) t.setAttribute('fill', '#000000');
         if (!t.getAttribute('font-size')) t.setAttribute('font-size', '11');
+        if (cls.includes('axis-partial') && !t.getAttribute('font-weight')) t.setAttribute('font-weight', '600');
       } else if (cls.includes('axis-title')) {
-        if (!t.getAttribute('fill')) t.setAttribute('fill', vars['--text-sub']);
+        if (!t.getAttribute('fill')) t.setAttribute('fill', '#000000');
         if (!t.getAttribute('font-size')) t.setAttribute('font-size', '11.5');
+        if (!t.getAttribute('font-weight')) t.setAttribute('font-weight', '500');
+      } else if (cls.includes('bar-val-label')) {
+        if (!t.getAttribute('fill')) t.setAttribute('fill', '#000000');
+        if (!t.getAttribute('font-size')) t.setAttribute('font-size', '9.5');
       } else if (cls.includes('end-label') || cls.includes('bar-label') || cls.includes('line-end-label') || cls.includes('scatter-label')) {
+        if (!t.getAttribute('fill')) t.setAttribute('fill', '#000000');
         if (!t.getAttribute('font-size')) t.setAttribute('font-size', '11');
         if (!t.getAttribute('font-weight')) t.setAttribute('font-weight', '600');
       }

@@ -58,6 +58,7 @@
     const INC_RE = /^(Income|Inc|Distribution|Distributing|Dist|Dis|MDis|QDis|ADis|SDis|MInc|QInc|AInc|Dividend|Div|Mth|Monthly|Quarterly|MINCOME(?:\([A-Z0-9]+\))?|QINCOME(?:\([A-Z0-9]+\))?|AINCOME(?:\([A-Z0-9]+\))?)$/i;
     const NAMED_CLASS_RE = /^(Institutional|Inst|Investor|Retail|Administrative|Admin|Advisor|Adviser|Premier|Select|Wholesale|Super|Founders|Founder|Preferred|Private|Clean|Legacy|Core|Prime|Classic)$/i;
     const CODE_CLASS_RE = /^(?:[A-Z][0-9]?|[A-Z]{1,2}[0-9]|[IAYECWZXRMPDFBHNS][0-9]?|R[0-9]|Class\s+[A-Z0-9]+|[A-Z0-9]+\s+Class)$/i;
+    const HYPH_CLASS_RE = /^(?:H-[A-Z][A-Z0-9]{0,2}|[A-Z][0-9]?-H)$/i;
 
     let currency = null;
     let accInc = null;
@@ -143,15 +144,21 @@
             matchedAny = true;
             continue;
           }
-          if (!shareClass && /^Class$/i.test(t) && prev && (/^[A-Z][0-9]?$/i.test(prev) || NAMED_CLASS_RE.test(prev))) {
-            shareClass = prev;
+          if (!shareClass && /^Class$/i.test(t) && prev && (/^[A-Z][0-9]?$/i.test(prev) || HYPH_CLASS_RE.test(prev) || NAMED_CLASS_RE.test(prev))) {
+            shareClass = HYPH_CLASS_RE.test(prev) ? prev.toUpperCase() : prev;
             cut -= 2;
             matchedAny = true;
             continue;
           }
-          if (!shareClass && /^Class$/i.test(prev) && (/^[A-Z][0-9]?$/i.test(t) || NAMED_CLASS_RE.test(t))) {
-            shareClass = t;
+          if (!shareClass && /^Class$/i.test(prev) && (/^[A-Z][0-9]?$/i.test(t) || HYPH_CLASS_RE.test(t) || NAMED_CLASS_RE.test(t))) {
+            shareClass = HYPH_CLASS_RE.test(t) ? t.toUpperCase() : t;
             cut -= 2;
+            matchedAny = true;
+            continue;
+          }
+          if (!shareClass && HYPH_CLASS_RE.test(t) && cut >= 2) {
+            shareClass = t.toUpperCase();
+            cut--;
             matchedAny = true;
             continue;
           }

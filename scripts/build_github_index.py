@@ -875,10 +875,10 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; color: var(--text); }
   line-height: 1.2;
 }
 .roll-pos-table .roll-bm-sub {
-  font-size: 0.88em;
-  font-weight: 500;
-  color: var(--text-sub, #475569);
-  line-height: 1.15;
+  font-size: 1em;
+  font-weight: 600;
+  color: var(--text, #0f172a);
+  line-height: 1.2;
   margin-top: 1px;
 }
 .stress-scroll-wrap {
@@ -1317,7 +1317,6 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
   }
   .roll-pos-table { font-size: 10.5px; }
   .roll-pos-table th, .roll-pos-table td { padding: 4px 3px; }
-  .roll-pos-table .roll-bm-sub { font-size: 9px; }
   .stress-scroll-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
   #chartStress .svg-chart { min-width: 0; }
   .stress-legend-bar {
@@ -1452,6 +1451,8 @@ html_doc = f"""<!DOCTYPE html>
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Fund Analysis">
 <meta name="theme-color" content="#f5f7fb">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=3">
+<link rel="icon" type="image/png" sizes="180x180" href="apple-touch-icon.png?v=3">
 <title>Fund Performance Analysis</title>
 <style>{CSS}</style>
 </head>

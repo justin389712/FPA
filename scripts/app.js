@@ -592,7 +592,7 @@
             tParts.push(`<line x1="${(cx - 17).toFixed(1)}" y1="${(line1Y - 3.2).toFixed(1)}" x2="${(cx - 6).toFixed(1)}" y2="${(line1Y - 3.2).toFixed(1)}" stroke="${escXml(strokeCol)}" stroke-width="2" stroke-dasharray="3,2"/>`);
             tParts.push(`<text x="${(cx - 3).toFixed(1)}" y="${line1Y.toFixed(1)}" font-family='${ff}' font-size="${hdrFs}" font-weight="600" fill="#000000">${escXml(bmLine1.trim())}</text>`);
             if (bmLine2) {
-              tParts.push(`<text x="${cx.toFixed(1)}" y="26.5" text-anchor="middle" font-family='${ff}' font-size="${Math.max(8, hdrFs - 1)}" fill="#000000">${escXml(bmLine2.trim())}</text>`);
+              tParts.push(`<text x="${cx.toFixed(1)}" y="26.5" text-anchor="middle" font-family='${ff}' font-size="${hdrFs}" font-weight="600" fill="#000000">${escXml(bmLine2.trim())}</text>`);
             }
           } else {
             const dotCol = iconEl ? (iconEl.style.backgroundColor || iconEl.style.background || '#2563eb') : '#2563eb';

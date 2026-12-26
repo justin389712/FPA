@@ -341,6 +341,8 @@ for sym in ['SPY', 'QQQ', 'FFGSYAU LX', 'PIMINIA ID', 'GLD']:
         'returnBasis': 'FT Markets Data (Close / NAV)' if is_ucits_ft else 'Adjusted Close (含分红再投资总回报)',
         'source': f'FT Markets Data ({ft_sym_lbl})' if is_ucits_ft else 'Yahoo Finance Chart API v8 (1d, Adjusted Close)',
         'sourceKind': 'ft' if is_ucits_ft else 'yahoo',
+        'ftSymbol': sObj.get('ftSymbol') if is_ucits_ft else None,
+        'isUcits': is_ucits_ft,
         'asOf': sObj['end'],
         'isImported': False,
         'idxArr': idx_arr,

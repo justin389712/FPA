@@ -79,7 +79,9 @@ def fetch_ft_daily(ft_symbol):
     req = urllib.request.Request(url, headers={'User-Agent': UA, 'Accept': 'text/html'})
     with urllib.request.urlopen(req, timeout=25) as resp:
         page = html_lib.unescape(resp.read().decode('utf-8', errors='ignore'))
-    m = re.search(r'"xid"\s*:\s*"?(\d+)"?', page) or re.search(r'xid=(\d+)', page)
+    m = (re.search(r'"xid"\s*:\s*"?(\d{5,12})"?', page)
+         or re.search(r'xid=(\d{5,12})', page)
+         or re.search(r'issueId["\']?\s*[:=]\s*["\']?(\d{5,12})', page, re.I))
     if not m:
         raise RuntimeError(f'FT xid not found for {ft_symbol}')
     xid = m.group(1)
@@ -109,7 +111,9 @@ def fetch_ft_daily(ft_symbol):
         cdata = json.loads(cresp.read().decode('utf-8'))
     dates = cdata.get('Dates') or []
     elems = cdata.get('Elements') or []
-    vals = (elems[0].get('ComponentSeries') or [{}])[0].get('Values') or [] if elems else []
+    comp_list = (elems[0].get('ComponentSeries') or []) if elems else []
+    close_comp = next((c for c in comp_list if str(c.get('Type', '')).lower() == 'close'), comp_list[0] if comp_list else {})
+    vals = close_comp.get('Values') or []
     rows_map = {}
     for dt_s, v in zip(dates, vals):
         if v is not None and float(v) > 0:

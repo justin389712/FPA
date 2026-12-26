@@ -1703,18 +1703,29 @@
     const errs = [];
     for (const t of targets) {
       try {
-        const url = apiUrl(`/api/yahoo/chart?symbol=${encodeURIComponent(t.obj.ticker)}`);
+        const ucitsFtSym = (t.kind === 'fund') ? resolveDefaultUcitsFtSymbol(t.obj) : null;
+        const url = ucitsFtSym
+          ? apiUrl(`/api/ft/chart?symbol=${encodeURIComponent(ucitsFtSym)}&years=25`)
+          : apiUrl(`/api/yahoo/chart?symbol=${encodeURIComponent(t.obj.ticker)}`);
         const resp = await fetch(url, { cache: 'no-store' });
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const json = await resp.json();
         if (!json.ok || !Array.isArray(json.rows) || json.rows.length < 2) {
           throw new Error(json.error || '返回行情为空');
         }
-        const encoded = encodeRowsIntoPool(json.rows);
+        const cleaned = E.validateAndCleanSeries(json.rows, t.obj.seriesType || 'price');
+        if (cleaned.dates.length < 2) throw new Error('清洗后有效数据不足');
+        const encoded = encodeRowsIntoPool(cleaned.dates.map((d, i) => [d, cleaned.values[i]]));
         t.obj.idxArr = encoded.idxArr;
         t.obj.valArr = encoded.valArr;
-        t.obj.asOf = json.end;
+        t.obj.asOf = cleaned.dates[cleaned.dates.length - 1];
         t.obj.currency = json.currency || t.obj.currency;
+        if (ucitsFtSym) {
+          t.obj.source = `FT Markets Data (${ucitsFtSym})`;
+          t.obj.returnBasis = 'FT Markets Data (Close / NAV)';
+          t.obj.sourceKind = 'ft';
+          t.obj.ftSymbol = ucitsFtSym;
+        }
         SERIES_CACHE.delete(t.obj.id);
         okCount++;
       } catch (e) {
@@ -4244,8 +4255,83 @@
         }
       } catch (_) {}
     }
+    await hydrateDefaultUcitsFromFtBeforeInit();
     renderAll();
     backfillMissingBbgTickers();
+  }
+
+  function resolveDefaultUcitsFtSymbol(fund) {
+    if (!fund || fund.isImported) return null;
+    if (fund.ftSymbol && typeof fund.ftSymbol === 'string') return fund.ftSymbol.trim();
+    const cat = STATE && STATE.officialCatalog && (STATE.officialCatalog[fund.id] || STATE.officialCatalog[fund.ticker]);
+    const isinField = (fund.meta && fund.meta.fields && fund.meta.fields.isinCusip && fund.meta.fields.isinCusip.value)
+      || (cat && cat.fields && cat.fields.isinCusip && cat.fields.isinCusip.value)
+      || '';
+    const mIsin = String(isinField).toUpperCase().match(/\b((?:LU|IE|FR|DE|NL|ES|IT|AT|BE|FI|SE|DK|NO|CH|GB|LI)[A-Z0-9]{9}[0-9])\b/);
+    if (!mIsin) return null;
+    const rawCcy = String(fund.currency || 'USD').trim().toUpperCase();
+    const ftCcy = rawCcy === 'GBP' && fund.currency === 'GBp' ? 'GBX' : rawCcy;
+    return `${mIsin[1]}:${ftCcy}`;
+  }
+
+  async function hydrateDefaultUcitsFromFtBeforeInit() {
+    if (!canLiveFetch() || !STATE || !STATE.funds || !Array.isArray(STATE.selectedFundIds)) return;
+    const targets = [];
+    for (const fid of STATE.selectedFundIds) {
+      const f = STATE.funds[fid];
+      const ftSym = resolveDefaultUcitsFtSymbol(f);
+      if (f && ftSym) targets.push({ fid, fund: f, ftSym });
+    }
+    if (!targets.length) return;
+    const appEl = document.getElementById('app');
+    if (appEl) {
+      const lbls = targets.map(t => esc(t.fund.ticker || t.fid)).join(', ');
+      appEl.innerHTML = `<style>@keyframes ftInitSpin{to{transform:rotate(360deg)}}</style><div style="min-height:48vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:#475569;font-size:13px;padding:24px;text-align:center"><div style="width:26px;height:26px;border:2.5px solid #e2e8f0;border-top-color:#1d4ed8;border-radius:50%;animation:ftInitSpin .8s linear infinite"></div><div>Importing default UCITS fund data from FT Markets (${lbls})...</div></div>`;
+    }
+    await Promise.allSettled(targets.map(async ({ fid, fund, ftSym }) => {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, 12000) : null;
+      try {
+        const resp = await fetch(
+          apiUrl(`/api/ft/chart?symbol=${encodeURIComponent(ftSym)}&years=25`),
+          ctrl ? { cache: 'no-store', signal: ctrl.signal } : { cache: 'no-store' }
+        );
+        if (!resp || !resp.ok) return;
+        const json = await resp.json();
+        if (!json || !json.ok || !Array.isArray(json.rows) || json.rows.length < 2) return;
+        const cleaned = E.validateAndCleanSeries(json.rows, 'price');
+        if (cleaned.dates.length < 2) return;
+        const encoded = encodeRowsIntoPool(cleaned.dates.map((d, i) => [d, cleaned.values[i]]));
+        const asOf = cleaned.dates[cleaned.dates.length - 1];
+        const ccy = json.currency || fund.currency || 'USD';
+        fund.idxArr = encoded.idxArr;
+        fund.valArr = encoded.valArr;
+        fund.asOf = asOf;
+        fund.currency = ccy;
+        fund.source = `FT Markets Data (${ftSym})`;
+        fund.returnBasis = 'FT Markets Data (Close / NAV)';
+        fund.sourceKind = 'ft';
+        fund.ftSymbol = ftSym;
+        if (json.meta && typeof json.meta === 'object') {
+          if (!fund.meta) fund.meta = {};
+          if (!fund.meta.fields) fund.meta.fields = {};
+          const fm = json.meta;
+          const setIfPresent = (k, val, scope) => {
+            if (val) fund.meta.fields[k] = { value: val, source: `FT Markets Data (${ftSym})`, asOf, currency: ccy, scope };
+          };
+          setIfPresent('aum', fm.aum, '基金级');
+          setIfPresent('expenseRatio', fm.expenseRatio, '份额级');
+          setIfPresent('morningstarRating', fm.morningstarRating, '份额级');
+          setIfPresent('manager', fm.manager, '基金级');
+          setIfPresent('shareInceptionDate', fm.shareInceptionDate, '份额级');
+        }
+        SERIES_CACHE.delete(fid);
+      } catch (_) {
+        // Fallback silently to embedded data on timeout or network error
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }));
   }
 
   function extractLookupCodeFromFund(f) {

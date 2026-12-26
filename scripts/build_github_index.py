@@ -1271,7 +1271,7 @@ input, select, textarea, button { -webkit-text-size-adjust: 100%; text-size-adju
     justify-content: flex-start !important; align-items: flex-start;
   }
   #chartCumulative .svg-chart { min-width: 540px; height: auto; }
-  #chartAnnual .svg-chart { min-width: 600px; height: auto !important; }
+  #chartAnnual .svg-chart { min-width: 560px; height: auto !important; }
   #chartDrawdown .svg-chart { min-width: 500px; height: auto; }
   #chartStress .svg-chart { min-width: 760px; height: auto; }
   #chartRollRet .svg-chart,

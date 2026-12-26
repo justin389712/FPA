@@ -198,7 +198,9 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; color: var(--text); }
   display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 4px;
   font-size: 11px; color: var(--text-muted); white-space: nowrap;
 }
-.inline-date-range .input-date { width: 108px; padding: 2px 4px; font-size: 11px; }
+.inline-date-range .input-date { width: 108px; padding: 2px 5px; font-size: 11px !important; line-height: 1.25; -webkit-appearance: none; appearance: none; }
+.inline-date-range .input-date::-webkit-date-and-time-value,
+.inline-date-range .input-date::-webkit-datetime-edit { font-size: 11px !important; line-height: 1.25; text-align: center; }
 .inline-date-range .btn-sm { padding: 3px 7px; font-size: 11px; }
 
 /* Main Grids */
@@ -748,7 +750,7 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; color: var(--text); }
   .date-range-inline { width: 100%; flex-wrap: wrap; gap: 6px; }
   .date-range-inline input[type="date"] { flex: 1 1 120px; }
   input, select, textarea { font-size: 13px !important; }
-  .inline-date-range .input-date { font-size: 12px !important; width: auto !important; min-width: 112px; padding: 4px 6px; }
+  .inline-date-range .input-date { font-size: 11px !important; width: auto !important; min-width: 96px; padding: 3px 6px; min-height: 28px; }
   .btn { min-height: 38px; }
   .risk-table .col-metric { min-width: 165px; max-width: 205px; }
   .m-row-flex { flex-direction: column; align-items: flex-start; gap: 2px; }

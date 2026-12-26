@@ -2726,7 +2726,7 @@
                       <td>${esc(f.returnBasis)}</td>
                       <td>${s.dates[0] || '—'} ~ ${s.dates[s.dates.length - 1] || '—'}</td>
                       <td>${s.dates.length}</td>
-                      <td>${s.isReliableDaily ? '是' : '否'}</td>
+                      <td>${s.isReliableDaily ? '是 (Daily)' : (s.isReliableWeekly ? '否 (Weekly)' : (s.isReliableBiweekly ? '否 (Biweekly)' : (s.isReliableMonthly ? '否 (Monthly)' : '否 (Irregular)')))}</td>
                       <td>${s.issues.invalidDates} / ${s.issues.nonPositivePrices} / ${s.issues.duplicates}</td>
                     </tr>`;
                   }).join('')}
@@ -4001,7 +4001,7 @@
             <tr><th>Display Value</th><td><b>${esc(formatMetricDisplay(rowDef, cell))}</b></td></tr>
             <tr><th>Raw Value (CSV)</th><td><code>${cell.value !== null && cell.value !== undefined ? esc(String(cell.value)) : '(empty / N/A)'}</code></td></tr>
             <tr><th>Effective Span</th><td>${esc(cell.span || '—')}</td></tr>
-            <tr><th>Data Frequency</th><td>${fund.series.isReliableDaily ? 'Reliable Daily' : 'Non-Daily'} (median gap ${fund.series.medianGapDays ?? '—'}d)</td></tr>
+            <tr><th>Data Frequency</th><td>${fund.series.isReliableDaily ? 'Daily' : (fund.series.isReliableWeekly ? 'Weekly' : (fund.series.isReliableBiweekly ? 'Biweekly' : (fund.series.isReliableMonthly ? 'Monthly' : 'Irregular')))} (median gap ${fund.series.medianGapDays ?? '—'}d)</td></tr>
             <tr><th>Formula / Rule</th><td><code>${esc(cell.formula || '—')}</code></td></tr>
             <tr><th>说明 / 不可计算原因</th><td>${esc(cell.reason || '计算正常，满足口径条件')}</td></tr>
           </table>

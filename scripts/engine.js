@@ -297,6 +297,8 @@
       seriesType,
       issues,
       isReliableDaily: freqInfo.isReliableDaily,
+      isReliableWeekly: freqInfo.isReliableWeekly,
+      isReliableBiweekly: freqInfo.isReliableBiweekly,
       isReliableMonthly: freqInfo.isReliableMonthly,
       frequency: freqInfo.frequency,
       medianGapDays: freqInfo.medianGapDays,
@@ -306,7 +308,7 @@
 
   function assessDailyFrequency(dates) {
     if (!dates || dates.length < 2) {
-      return { isReliableDaily: false, isReliableMonthly: false, frequency: 'irregular', medianGapDays: null, maxGapDays: null };
+      return { isReliableDaily: false, isReliableWeekly: false, isReliableBiweekly: false, isReliableMonthly: false, frequency: 'irregular', medianGapDays: null, maxGapDays: null };
     }
     const gaps = [];
     let maxGap = 0;
@@ -317,15 +319,34 @@
         if (g > maxGap) maxGap = g;
       }
     }
-    if (gaps.length === 0) return { isReliableDaily: false, isReliableMonthly: false, frequency: 'irregular', medianGapDays: null, maxGapDays: null };
+    if (gaps.length === 0) return { isReliableDaily: false, isReliableWeekly: false, isReliableBiweekly: false, isReliableMonthly: false, frequency: 'irregular', medianGapDays: null, maxGapDays: null };
     gaps.sort((a, b) => a - b);
     const mid = gaps.length >> 1;
     const medianGap = gaps.length % 2 === 1 ? gaps[mid] : (gaps[mid - 1] + gaps[mid]) / 2;
     const p90 = gaps[Math.min(gaps.length - 1, Math.floor(gaps.length * 0.9))];
     const isReliableDaily = medianGap <= 3 && p90 <= 5;
-    const isReliableMonthly = !isReliableDaily && medianGap >= 25 && medianGap <= 35 && p90 <= 38;
-    const frequency = isReliableDaily ? 'daily' : (isReliableMonthly ? 'monthly' : 'irregular');
-    return { isReliableDaily, isReliableMonthly, frequency, medianGapDays: medianGap, maxGapDays: maxGap };
+    const isReliableWeekly = !isReliableDaily && medianGap >= 4 && medianGap <= 10 && p90 <= 14;
+    const isReliableBiweekly = !isReliableDaily && !isReliableWeekly && medianGap >= 11 && medianGap <= 18 && p90 <= 22;
+    const isReliableMonthly = !isReliableDaily && !isReliableWeekly && !isReliableBiweekly && medianGap >= 25 && medianGap <= 35 && p90 <= 38;
+    const frequency = isReliableDaily ? 'daily' : (isReliableWeekly ? 'weekly' : (isReliableBiweekly ? 'biweekly' : (isReliableMonthly ? 'monthly' : 'irregular')));
+    return { isReliableDaily, isReliableWeekly, isReliableBiweekly, isReliableMonthly, frequency, medianGapDays: medianGap, maxGapDays: maxGap };
+  }
+
+  // Resolve end index at or before commonEnd (exact match first; in mixed-frequency month-end mode, use that month's true month-end or latest obs within 18 days)
+  function resolveEndIndexAtOrBefore(series, commonEnd) {
+    if (!series || !series.dates || series.dates.length === 0 || !commonEnd) return -1;
+    const exact = findExactIndex(series.dates, commonEnd);
+    if (exact >= 0) return exact;
+    const ym = commonEnd.slice(0, 7);
+    if (series.monthEndMap && series.monthEndMap.has(ym)) {
+      const rec = series.monthEndMap.get(ym);
+      if (rec && rec.date <= commonEnd && rec.index >= 0) return rec.index;
+    }
+    const le = findLastIndexLE(series.dates, commonEnd);
+    if (le >= 0 && diffCalendarDays(series.dates[le], commonEnd) <= 18) {
+      return le;
+    }
+    return -1;
   }
 
   function getSeriesValueAt(series, dateIso) {
@@ -770,8 +791,10 @@
 
     const rows = funds.map(fund => {
       const s = fund.series;
-      const endIdx = findExactIndex(s.dates, commonEnd);
+      const endIdx = resolveEndIndexAtOrBefore(s, commonEnd);
       const endVal = endIdx >= 0 ? s.values[endIdx] : null;
+      const actualEndDate = endIdx >= 0 ? s.dates[endIdx] : commonEnd;
+      const freqLabelZh = s.isReliableWeekly ? '周度' : (s.isReliableBiweekly ? '双周' : (s.isReliableMonthly ? '月度' : '非日度'));
       const cells = {};
 
       for (const col of FIXED_PERIOD_COLS) {
@@ -779,17 +802,28 @@
           cells[col.key] = { value: null, startDate: null, endDate: commonEnd, reason: '截止日无观察值' };
           continue;
         }
+        if (col.key === '1D' && !s.isReliableDaily) {
+          cells[col.key] = { value: null, startDate: null, endDate: actualEndDate, reason: `${freqLabelZh}净值数据，无日度收益（1D）` };
+          continue;
+        }
+        if (col.key === '1W' && !s.isReliableDaily && !s.isReliableWeekly) {
+          cells[col.key] = { value: null, startDate: null, endDate: actualEndDate, reason: `${freqLabelZh}净值数据，无周度收益（1W）` };
+          continue;
+        }
         let baseIdx = -1;
         let reason = null;
         if (col.key === '1D') {
           baseIdx = endIdx - 1;
           if (baseIdx < 0) reason = '缺少前一条观察记录';
+        } else if (col.key === '1W' && s.isReliableWeekly) {
+          baseIdx = endIdx - 1;
+          if (baseIdx < 0) reason = '缺少前一周观察记录';
         } else if (col.key === 'SI') {
           const incRes = resolveInceptionBaseIndex(fund);
           baseIdx = incRes.idx;
           reason = incRes.reason;
         } else {
-          const target = getTargetDateForPeriod(commonEnd, col.key);
+          const target = getTargetDateForPeriod(col.key === '1W' ? actualEndDate : commonEnd, col.key);
           baseIdx = findLastIndexLE(s.dates, target);
           if (baseIdx < 0) {
             reason = `历史不足：目标基点 ${target}，基金最早观察为 ${s.dates[0]}，不缩短`;
@@ -797,22 +831,22 @@
         }
 
         if (baseIdx < 0 || baseIdx >= endIdx) {
-          cells[col.key] = { value: null, startDate: null, endDate: commonEnd, reason: reason || '有效基点不足' };
+          cells[col.key] = { value: null, startDate: null, endDate: actualEndDate, reason: reason || '有效基点不足' };
           continue;
         }
         const startDate = s.dates[baseIdx];
         const startVal = s.values[baseIdx];
         const cumRet = endVal / startVal - 1;
-        const calDays = diffCalendarDays(startDate, commonEnd);
+        const calDays = diffCalendarDays(startDate, actualEndDate);
         if (col.annualized) {
-          if (calDays < 365) {
-            cells[col.key] = { value: null, startDate, endDate: commonEnd, reason: `跨度 ${calDays} 天不足 365 天，不外推年化` };
+          if (calDays < 330) {
+            cells[col.key] = { value: null, startDate, endDate: actualEndDate, reason: `跨度 ${calDays} 天不足 1 年，不外推年化` };
           } else {
             const cagr = Math.pow(1 + cumRet, CALENDAR_DAYS_PER_YEAR / calDays) - 1;
-            cells[col.key] = { value: cagr, cumRet, startDate, endDate: commonEnd, calDays, reason: null };
+            cells[col.key] = { value: cagr, cumRet, startDate, endDate: actualEndDate, calDays, reason: null };
           }
         } else {
-          cells[col.key] = { value: cumRet, cumRet, startDate, endDate: commonEnd, calDays, reason: null };
+          cells[col.key] = { value: cumRet, cumRet, startDate, endDate: actualEndDate, calDays, reason: null };
         }
       }
       return { id: fund.id, ticker: fund.ticker, name: fund.name, cells };
@@ -837,8 +871,8 @@
   function resolveRiskFundWindow(fund, commonEnd, period, customRange) {
     const s = fund.series;
     if (!commonEnd) return { ok: false, reason: '缺少共同截止日' };
-    const endIdx = findExactIndex(s.dates, commonEnd);
-    if (endIdx < 0) return { ok: false, reason: `基金在共同截止日 ${commonEnd} 无观察` };
+    const endIdx = resolveEndIndexAtOrBefore(s, commonEnd);
+    if (endIdx < 0) return { ok: false, reason: `基金在共同截止日 ${commonEnd} 附近无观察` };
 
     let startIdx = -1;
     let reason = null;
@@ -899,15 +933,24 @@
       }
       const rDaily = Math.pow(1 + rAnn, 1 / TRADING_DAYS_PER_YEAR) - 1;
       const dailyReturns = new Array(nRet).fill(rDaily);
-      const totalReturn = Math.pow(1 + rDaily, nRet) - 1;
-      // 完整月 RF 收益：按该完整月内基金实际观察区间数逐期复合（不直接除以 12）
+      const fundFreqCheck = assessDailyFrequency(fundDates);
+      const totalCalDays = fundDates.length >= 2 ? diffCalendarDays(fundDates[0], fundDates[fundDates.length - 1]) : 0;
+      const totalReturn = fundFreqCheck.isReliableDaily
+        ? (Math.pow(1 + rDaily, nRet) - 1)
+        : (Math.pow(1 + rAnn, totalCalDays / CALENDAR_DAYS_PER_YEAR) - 1);
+      // 完整月 RF 收益：日频按观察步数复合，周/双周/月频按真实自然日跨度复合
       const monthlyMap = new Map();
       for (const m of fundCompleteMonths) {
         const sIdx = findExactIndex(fundDates, m.startDate);
         const eIdx = findExactIndex(fundDates, m.endDate);
         if (sIdx >= 0 && eIdx > sIdx) {
-          const steps = eIdx - sIdx;
-          monthlyMap.set(m.ym, Math.pow(1 + rDaily, steps) - 1);
+          if (fundFreqCheck.isReliableDaily) {
+            const steps = eIdx - sIdx;
+            monthlyMap.set(m.ym, Math.pow(1 + rDaily, steps) - 1);
+          } else {
+            const md = diffCalendarDays(m.startDate, m.endDate);
+            monthlyMap.set(m.ym, Math.pow(1 + rAnn, md / CALENDAR_DAYS_PER_YEAR) - 1);
+          }
         }
       }
       return {
@@ -1002,7 +1045,7 @@
 
     if (rfObj.seriesType === 'price') {
       // 价格型 RF（如 BIL ETF 代理）：完整月可独立计算；日频需可靠日频且精确覆盖
-      const rfMonths = extractCompleteMonthsFromPrice(rs, fundDates[0], fundDates[fundDates.length - 1]);
+      const rfMonths = extractCompleteMonthsFromPrice(rs, addCalendarDays(fundDates[0], -18), addCalendarDays(fundDates[fundDates.length - 1], 18));
       const monthlyMap = new Map();
       for (const m of fundCompleteMonths) {
         const rm = rfMonths.map.get(m.ym);
@@ -1082,16 +1125,29 @@
         dailyReturns.push(r);
         comp *= (1 + r);
       }
+      const fundFreqCheckRet = assessDailyFrequency(fundDates);
       for (const m of fundCompleteMonths) {
-        const sIdx = findExactIndex(fundDates, m.startDate);
-        const eIdx = findExactIndex(fundDates, m.endDate);
-        if (sIdx < 0 || eIdx <= sIdx) continue;
-        let ok = true, mc = 1;
-        for (let k = sIdx + 1; k <= eIdx; k++) {
-          if (!rs.map.has(fundDates[k])) { ok = false; break; }
-          mc *= (1 + rs.map.get(fundDates[k]));
+        if (fundFreqCheckRet.isReliableDaily) {
+          const sIdx = findExactIndex(fundDates, m.startDate);
+          const eIdx = findExactIndex(fundDates, m.endDate);
+          if (sIdx < 0 || eIdx <= sIdx) continue;
+          let ok = true, mc = 1;
+          for (let k = sIdx + 1; k <= eIdx; k++) {
+            if (!rs.map.has(fundDates[k])) { ok = false; break; }
+            mc *= (1 + rs.map.get(fundDates[k]));
+          }
+          if (ok) monthlyMap.set(m.ym, mc - 1);
+        } else {
+          let mc = 1, cnt = 0;
+          for (let k = 0; k < rs.dates.length; k++) {
+            const d = rs.dates[k];
+            if (d.slice(0, 7) === m.ym) {
+              mc *= (1 + rs.values[k]);
+              cnt++;
+            }
+          }
+          if (cnt >= 15) monthlyMap.set(m.ym, mc - 1);
         }
-        if (ok) monthlyMap.set(m.ym, mc - 1);
       }
       if (missingDt !== null) {
         return {
@@ -1184,11 +1240,15 @@
     const calDays = diffCalendarDays(win.startDate, win.endDate);
     const spanStr = `${win.startDate} ~ ${win.endDate}`;
     const fundReliableDaily = fund.series.isReliableDaily;
+    const fundReliableWeekly = Boolean(fund.series.isReliableWeekly);
+    const fundReliableBiweekly = Boolean(fund.series.isReliableBiweekly);
     const fundReliableMonthly = Boolean(fund.series.isReliableMonthly);
     const annEligible = (calDays >= 365 && nObs >= 200 && fundReliableDaily)
+      || (calDays >= 340 && nObs >= 45 && fundReliableWeekly)
+      || (calDays >= 335 && nObs >= 22 && fundReliableBiweekly)
       || (calDays >= 330 && nObs >= 12 && fundReliableMonthly);
-    const annIneligibleReason = (!fundReliableDaily && !fundReliableMonthly)
-      ? '基金序列非可靠日频或月频，不外推年化'
+    const annIneligibleReason = (!fundReliableDaily && !fundReliableWeekly && !fundReliableBiweekly && !fundReliableMonthly)
+      ? '基金序列非可靠日频/周频/双周/月频，不外推年化'
       : (calDays < 330
           ? `实际跨度 ${calDays} 天不足 1 年，不外推年化`
           : `收益观察数 ${nObs} 不足，不外推年化`);
@@ -1249,7 +1309,7 @@
     let benchDailyReason = benchDisabledReason;
     if (!benchDisabledReason) {
       const bs = benchObj.series;
-      const bMonthRes = extractCompleteMonthsFromPrice(bs, win.startDate, win.endDate);
+      const bMonthRes = extractCompleteMonthsFromPrice(bs, addCalendarDays(win.startDate, -18), addCalendarDays(win.endDate, 18));
       for (const fm of fMonths) {
         const bm = bMonthRes.map.get(fm.ym);
         if (bm) benchPairedMonths.push({ ym: fm.ym, fRet: fm.ret, bRet: bm.ret });

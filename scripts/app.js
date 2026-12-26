@@ -1390,13 +1390,99 @@
     return base ? (base + p) : p;
   }
 
+  function serializeEntryForStorage(entry) {
+    if (!entry || typeof entry !== 'object') return null;
+    const pool = (STATE && Array.isArray(STATE.datePool)) ? STATE.datePool : [];
+    const datesArr = [];
+    const valArr = [];
+    if (Array.isArray(entry.datesArr) && Array.isArray(entry.valArr) && entry.datesArr.length === entry.valArr.length) {
+      for (let i = 0; i < entry.datesArr.length; i++) {
+        if (entry.datesArr[i] && Number.isFinite(Number(entry.valArr[i]))) {
+          datesArr.push(entry.datesArr[i]);
+          valArr.push(entry.valArr[i]);
+        }
+      }
+    } else if (Array.isArray(entry.idxArr) && Array.isArray(entry.valArr) && entry.idxArr.length === entry.valArr.length) {
+      for (let i = 0; i < entry.idxArr.length; i++) {
+        const dt = pool[entry.idxArr[i]];
+        if (dt && Number.isFinite(Number(entry.valArr[i]))) {
+          datesArr.push(dt);
+          valArr.push(entry.valArr[i]);
+        }
+      }
+    } else if (Array.isArray(entry.rows)) {
+      for (const row of entry.rows) {
+        if (Array.isArray(row) && row[0] && Number.isFinite(Number(row[1]))) {
+          datesArr.push(row[0]);
+          valArr.push(row[1]);
+        }
+      }
+    }
+    if (datesArr.length < 2) return null;
+    const copy = { ...entry, datesArr, valArr };
+    delete copy.idxArr;
+    delete copy.rows;
+    return copy;
+  }
+
+  function hydrateStoredEntryIntoState(entry) {
+    if (!entry || typeof entry !== 'object' || !entry.id || !entry.ticker) return null;
+    const pool = (STATE && Array.isArray(STATE.datePool)) ? STATE.datePool : [];
+    let pairs = null;
+    if (Array.isArray(entry.datesArr) && Array.isArray(entry.valArr) && entry.datesArr.length === entry.valArr.length && entry.datesArr.length >= 2) {
+      pairs = [];
+      for (let i = 0; i < entry.datesArr.length; i++) {
+        const d = String(entry.datesArr[i] || '').trim();
+        const v = Number(entry.valArr[i]);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(v)) pairs.push([d, v]);
+      }
+    } else if (Array.isArray(entry.rows) && entry.rows.length >= 2) {
+      pairs = [];
+      for (const r of entry.rows) {
+        const d = Array.isArray(r) ? String(r[0] || '').trim() : '';
+        const v = Array.isArray(r) ? Number(r[1]) : NaN;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(v)) pairs.push([d, v]);
+      }
+    } else if (Array.isArray(entry.idxArr) && Array.isArray(entry.valArr) && entry.idxArr.length === entry.valArr.length && entry.idxArr.length >= 2) {
+      // Legacy v1 cache (idxArr without datesArr): strictly verify against current datePool to prevent shifted/corrupted dates
+      const decoded = [];
+      let prevDt = '';
+      for (let i = 0; i < entry.idxArr.length; i++) {
+        const idx = entry.idxArr[i];
+        if (!Number.isInteger(idx) || idx < 0 || idx >= pool.length) return null;
+        const dt = pool[idx];
+        if (!dt || !/^\d{4}-\d{2}-\d{2}$/.test(dt)) return null;
+        if (prevDt && dt <= prevDt) return null;
+        prevDt = dt;
+        const v = Number(entry.valArr[i]);
+        if (!Number.isFinite(v)) return null;
+        decoded.push([dt, v]);
+      }
+      if (entry.asOf && decoded[decoded.length - 1][0] !== entry.asOf) {
+        return null;
+      }
+      pairs = decoded;
+    }
+    if (!pairs || pairs.length < 2) return null;
+    const encoded = encodeRowsIntoPool(pairs);
+    const hydrated = {
+      ...entry,
+      idxArr: encoded.idxArr,
+      valArr: encoded.valArr
+    };
+    delete hydrated.datesArr;
+    delete hydrated.rows;
+    return hydrated;
+  }
+
   function persistLocalBenchmarks() {
     if (!STATE || !STATE.references) return;
     const savedRefs = {};
     for (const rid of Object.keys(STATE.references)) {
       const r = STATE.references[rid];
       if (r && (r.isImported || r.isLocalSaved)) {
-        savedRefs[rid] = r;
+        const ser = serializeEntryForStorage(r);
+        if (ser) savedRefs[rid] = ser;
       }
     }
     const savedFunds = {};
@@ -1404,11 +1490,13 @@
       for (const fid of Object.keys(STATE.funds)) {
         const f = STATE.funds[fid];
         if (f && f.isImported) {
-          savedFunds[fid] = f;
+          const ser = serializeEntryForStorage(f);
+          if (ser) savedFunds[fid] = ser;
         }
       }
     }
     const payload = {
+      version: 2,
       references: savedRefs,
       benchmarkId: STATE.benchmarkId || null,
       funds: savedFunds,
@@ -1430,14 +1518,21 @@
 
   function applySavedBenchmarkPayload(payload) {
     if (!payload || typeof payload !== 'object' || !STATE || !STATE.references) return;
+    let needsMigrate = (payload.version || 1) < 2;
+    let droppedCorrupt = 0;
     const refs = payload.references;
     if (refs && typeof refs === 'object') {
       for (const rid of Object.keys(refs)) {
         const r = refs[rid];
-        if (r && r.id && r.ticker && Array.isArray(r.idxArr) && Array.isArray(r.valArr)) {
-          if (!STATE.references[rid]) {
-            STATE.references[rid] = r;
+        if (!r || !r.id || !r.ticker) continue;
+        if (!STATE.references[rid]) {
+          const hydrated = hydrateStoredEntryIntoState(r);
+          if (hydrated) {
+            STATE.references[rid] = hydrated;
             SERIES_CACHE.delete(rid);
+          } else {
+            droppedCorrupt++;
+            needsMigrate = true;
           }
         }
       }
@@ -1446,10 +1541,15 @@
     if (savedFunds && typeof savedFunds === 'object' && STATE.funds) {
       for (const fid of Object.keys(savedFunds)) {
         const f = savedFunds[fid];
-        if (f && f.id && f.ticker && Array.isArray(f.idxArr) && Array.isArray(f.valArr)) {
-          if (!STATE.funds[fid]) {
-            STATE.funds[fid] = f;
+        if (!f || !f.id || !f.ticker) continue;
+        if (!STATE.funds[fid]) {
+          const hydrated = hydrateStoredEntryIntoState(f);
+          if (hydrated) {
+            STATE.funds[fid] = hydrated;
             SERIES_CACHE.delete(fid);
+          } else {
+            droppedCorrupt++;
+            needsMigrate = true;
           }
         }
       }
@@ -1462,6 +1562,14 @@
     }
     if (payload.benchmarkId && (payload.benchmarkId === 'NONE' || STATE.references[payload.benchmarkId] || STATE.funds[payload.benchmarkId])) {
       STATE.benchmarkId = payload.benchmarkId;
+    }
+    if (needsMigrate) {
+      persistLocalBenchmarks();
+      if (droppedCorrupt > 0) {
+        setTimeout(() => {
+          showToast(`检测到 ${droppedCorrupt} 条旧版缓存基金日期索引已过期并已自动清理，请重新导入对应基金以获取最新净值。`, 'warn');
+        }, 120);
+      }
     }
   }
 

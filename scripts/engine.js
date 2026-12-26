@@ -352,8 +352,15 @@
   function getSeriesValueAt(series, dateIso) {
     if (!series || !dateIso) return undefined;
     if (series.map && series.map.has(dateIso)) return series.map.get(dateIso);
+    const ym = dateIso.slice(0, 7);
+    if (series.dates && series.dates.length > 0) {
+      const le = findLastIndexLE(series.dates, dateIso);
+      if (le >= 0 && series.dates[le].slice(0, 7) === ym) {
+        return series.values[le];
+      }
+    }
     if (series.monthEndMap) {
-      const rec = series.monthEndMap.get(dateIso.slice(0, 7));
+      const rec = series.monthEndMap.get(ym);
       if (rec) return rec.value;
     }
     return undefined;
@@ -623,7 +630,7 @@
       }
       return Array.from(common).sort();
     }
-    // Monthly or mixed daily+monthly mode: align on common calendar months (YYYY-MM)
+    // Monthly or mixed daily+weekly/biweekly/monthly mode: align on common calendar months (YYYY-MM)
     let commonYms = new Set(seriesList[0].monthEndMap ? Array.from(seriesList[0].monthEndMap.keys()) : seriesList[0].dates.map(d => d.slice(0, 7)));
     for (let i = 1; i < seriesList.length; i++) {
       const ymMap = seriesList[i].monthEndMap;
@@ -631,7 +638,23 @@
       commonYms.forEach(ym => { if (ymMap && ymMap.has(ym)) next.add(ym); });
       commonYms = next;
     }
-    return Array.from(commonYms).sort().map(ym => lastDayOfMonthIso(ym));
+    const sortedYms = Array.from(commonYms).sort();
+    if (sortedYms.length === 0) return [];
+    const out = sortedYms.map(ym => lastDayOfMonthIso(ym));
+    // For the final common month, anchor to the earliest actual last observation date across series
+    // so a trailing partial month (e.g. weekly fund ending Dec 18 vs daily fund Dec 24) aligns on Dec 18 rather than future Dec 31
+    const lastYm = sortedYms[sortedYms.length - 1];
+    let minLastDate = null;
+    for (let i = 0; i < seriesList.length; i++) {
+      const rec = seriesList[i].monthEndMap && seriesList[i].monthEndMap.get(lastYm);
+      if (rec && rec.date) {
+        if (!minLastDate || rec.date < minLastDate) minLastDate = rec.date;
+      }
+    }
+    if (minLastDate && minLastDate < out[out.length - 1]) {
+      out[out.length - 1] = minLastDate;
+    }
+    return out;
   }
 
   function getCommonAsOfDate(seriesList, maxDate) {
@@ -2276,19 +2299,21 @@
     if (!series || !series.dates || series.dates.length < 2) return null;
     const dates = series.dates;
     const vals = series.values;
-    const isMonthly = !series.isReliableDaily;
+    const isWeekly = Boolean(series.isReliableWeekly);
+    const isBiweekly = Boolean(series.isReliableBiweekly);
+    const isMonthly = !series.isReliableDaily && !isWeekly && !isBiweekly;
     let targetStart = startIso;
     let targetEnd = endIso;
-    let maxTol = 10;
+    let maxTol = isWeekly ? 12 : (isBiweekly ? 18 : 10);
     if (isMonthly) {
-      // Snap to enclosing monthly boundary: prevMonthEnd(start) -> monthEnd(end)
+      // Snap monthly/irregular series to enclosing monthly boundary: prevMonthEnd(start) -> monthEnd(end)
       targetStart = prevMonthEnd(startIso);
       targetEnd = lastDayOfMonthIso(endIso.slice(0, 7));
       maxTol = 35;
     }
     let i0 = findLastDateOnOrBefore(dates, targetStart);
     if (i0 < 0) {
-      if (diffCalendarDays(targetStart, dates[0]) <= (isMonthly ? 5 : 4)) {
+      if (diffCalendarDays(targetStart, dates[0]) <= (isMonthly ? 5 : (isBiweekly ? 14 : (isWeekly ? 7 : 4)))) {
         i0 = 0;
       } else {
         return null;
@@ -2296,9 +2321,18 @@
     } else if (diffCalendarDays(dates[i0], targetStart) > maxTol) {
       return null;
     }
-    const i1 = findLastDateOnOrBefore(dates, targetEnd);
+    let i1 = findLastDateOnOrBefore(dates, targetEnd);
+    // For short stress events (e.g. 6-7 day shocks) on weekly/biweekly funds, if no obs falls inside (start, end],
+    // advance to the first observation on or after targetEnd within one sampling interval
+    if ((isWeekly || isBiweekly) && i1 <= i0) {
+      const ge = findFirstIndexGE(dates, targetEnd);
+      const fwdLim = isWeekly ? 8 : 16;
+      if (ge > i0 && diffCalendarDays(targetEnd, dates[ge]) <= fwdLim) {
+        i1 = ge;
+      }
+    }
     if (i1 <= i0) return null;
-    if (diffCalendarDays(dates[i1], targetEnd) > maxTol) return null;
+    if (dates[i1] <= targetEnd && diffCalendarDays(dates[i1], targetEnd) > maxTol) return null;
 
     // Guard against huge internal data gaps (e.g. a paused track record)
     for (let i = i0 + 1; i <= i1; i++) {

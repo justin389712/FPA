@@ -846,7 +846,7 @@ input, select, textarea, button { -webkit-text-size-adjust: 100%; text-size-adju
     justify-content: flex-start !important; align-items: flex-start;
   }
   #chartCumulative .svg-chart { min-width: 540px; height: auto; }
-  #chartAnnual .svg-chart { min-width: 600px; height: auto !important; }
+  #chartAnnual .svg-chart { min-width: 560px; height: auto !important; }
   #chartDrawdown .svg-chart { min-width: 500px; height: auto; }
   #chartStress .svg-chart { min-width: 760px; height: auto; }
   #chartRollRet .svg-chart,
@@ -4901,7 +4901,9 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
     const BASE_YEARS = 10;
     const containerW = (container.clientWidth && container.clientWidth > 200) ? Math.floor(container.clientWidth) : 1240;
     const pad = { top: 28, right: 20, bottom: 48, left: 52 };
-    const basePlotW = Math.max(600, containerW - pad.left - pad.right);
+    // Keep viewBox width >= 820 (matching Total Return) so mobile CSS scaling never magnifies axis/legend fonts
+    const baseW = Math.max(820, containerW);
+    const basePlotW = baseW - pad.left - pad.right;
     // 10-year baseline (including 10Y + YTD = 11 calendar columns):
     // <= 9 years: chart width scales naturally to nYears (does not stretch full-row);
     // 10-11 years: fits container width cleanly without horizontal scroll;
@@ -4910,8 +4912,8 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
     const isFullFit = nYears >= BASE_YEARS && nYears <= 11;
     const slotW = isFullFit ? (basePlotW / nYears) : (basePlotW / BASE_YEARS);
     const W = isFullFit
-      ? containerW
-      : Math.max(300, Math.ceil(nYears * slotW + pad.left + pad.right));
+      ? baseW
+      : Math.max(460, Math.ceil(nYears * slotW + pad.left + pad.right));
     const plotW = W - pad.left - pad.right;
 
     const annLegItems = series.map((s, fi) => ({
@@ -4919,7 +4921,7 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
       color: s.color || colors[fi % colors.length],
       shape: 'rect'
     }));
-    const annLeg = layoutBottomLegend(annLegItems, plotW, 11.5);
+    const annLeg = layoutBottomLegend(annLegItems, plotW, 10.5);
     pad.top = 24;
     pad.bottom = 56 + annLeg.totalH;
     const H = 296 + annLeg.totalH;
@@ -4942,7 +4944,7 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
     const svgAttrs = needsScroll
       ? `width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" class="svg-chart-fixed"`
       : (isFullFit
-        ? `viewBox="0 0 ${W} ${H}" class="svg-chart" style="width:100%;height:${H}px;display:block"`
+        ? `viewBox="0 0 ${W} ${H}" class="svg-chart" style="width:100%;height:auto;display:block"`
         : `width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" class="svg-chart-fixed" style="max-width:100%;height:auto;display:block"`);
     let svg = `<div class="${needsScroll ? 'chart-scroll-x' : 'chart-wrap'}"><svg ${svgAttrs} role="img" aria-label="Calendar Year Returns">`;
 
@@ -4950,7 +4952,7 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
       const y = yMap(t);
       const isZero = Math.abs(t) < 1e-9;
       svg += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${W - pad.right}" y2="${y.toFixed(1)}" stroke="${isZero ? 'var(--axis-strong)' : 'var(--grid-line)'}" stroke-width="${isZero ? 1.3 : 1}"/>`;
-      svg += `<text x="${pad.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" class="axis-text">${fmtPctNoSign(t, 0)}</text>`;
+      svg += `<text x="${pad.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" class="axis-text" font-size="10.5" style="font-size:10.5px">${fmtPctNoSign(t, 0)}</text>`;
     }
 
     const groupW = plotW / nYears;
@@ -4992,7 +4994,7 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
 
       const ym = years[yi];
       const yAxisBottom = pad.top + plotH;
-      svg += `<text x="${(gx + groupW / 2).toFixed(1)}" y="${(yAxisBottom + 20).toFixed(1)}" text-anchor="middle" class="axis-text ${ym.isPartial ? 'axis-partial' : ''}">${esc(ym.year)}</text>`;
+      svg += `<text x="${(gx + groupW / 2).toFixed(1)}" y="${(yAxisBottom + 20).toFixed(1)}" text-anchor="middle" class="axis-text ${ym.isPartial ? 'axis-partial' : ''}" font-size="10.5" style="font-size:10.5px">${esc(ym.year)}</text>`;
       if (ym.isPartial) {
         const pr = ym.partialRange || `${(ym.firstDt || ym.baseDt || '').slice(5, 7)}/${(ym.firstDt || ym.baseDt || '').slice(8, 10)}-${(ym.endDt || '').slice(5, 7)}/${(ym.endDt || '').slice(8, 10)}`;
         svg += `<text x="${(gx + groupW / 2).toFixed(1)}" y="${(yAxisBottom + 33).toFixed(1)}" text-anchor="middle" class="axis-sub" font-size="9" fill="#000000" style="font-size:9px;fill:#000000">${esc(pr)}</text>`;

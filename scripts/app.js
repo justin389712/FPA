@@ -4337,19 +4337,6 @@
     return `${mIsin[1]}:${ftCcy}`;
   }
 
-  function formatFtManagerList(raw) {
-    const s = String(raw || '').trim();
-    if (!s) return '';
-    // Format "James Durance 01 Feb 2022 Timothy Foster 01 Jan 2019" -> "James Durance (01 Feb 2022), Timothy Foster (01 Jan 2019)"
-    const parts = [];
-    const re = /([A-Za-zÀ-ÿ.\-'\s]+?)\s+(\d{2}\s+[A-Za-z]{3}\s+\d{4})/g;
-    let m;
-    while ((m = re.exec(s)) !== null) {
-      parts.push(`${m[1].trim()} (${m[2].trim()})`);
-    }
-    return parts.length ? parts.join(', ') : s;
-  }
-
   function applyFtMetaToFundAndCatalog(fund, ftSym, fm, asOf, ccy) {
     if (!fund || !fm || typeof fm !== 'object') return;
     if (!fund.meta) fund.meta = {};
@@ -4368,7 +4355,7 @@
     setBoth('aum', fm.aum, '基金级');
     setBoth('expenseRatio', fm.expenseRatio, '份额级');
     setBoth('morningstarRating', fm.morningstarRating, '份额级');
-    setBoth('manager', formatFtManagerList(fm.manager), '基金级');
+    setBoth('manager', fm.manager, '基金级');
     setBoth('shareInceptionDate', fm.shareInceptionDate || fm.inceptionDate, '份额级');
     setBoth('fundInceptionDate', fm.inceptionDate || fm.shareInceptionDate, '基金级');
   }

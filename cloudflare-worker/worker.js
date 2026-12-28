@@ -295,20 +295,23 @@ async function fetchYahooQuoteSummary(symbol, fallbackCcy) {
 async function fetchYahooDaily(symbol, rawQuery) {
   const nowTs = Math.floor(Date.now() / 1000) + 86400;
   const enc = encodeURIComponent(symbol);
-  const qs = `period1=0&period2=${nowTs}&interval=1d&includeAdjustedClose=true&events=div,splits`;
   let data = null;
   let lastErr = null;
-  for (const host of ['query1.finance.yahoo.com', 'query2.finance.yahoo.com']) {
-    try {
-      const r = await fetch(`https://${host}/v8/finance/chart/${enc}?${qs}`, {
-        headers: { 'User-Agent': UA, 'Accept': 'application/json' }
-      });
-      if (!r.ok) throw new Error(`Yahoo HTTP ${r.status}`);
-      data = await r.json();
-      if (data && data.chart && data.chart.result && data.chart.result[0]) break;
-    } catch (e) {
-      lastErr = e;
+  for (const p1 of [-315619200, 0]) {
+    const qs = `period1=${p1}&period2=${nowTs}&interval=1d&includeAdjustedClose=true&events=div,splits`;
+    for (const host of ['query1.finance.yahoo.com', 'query2.finance.yahoo.com']) {
+      try {
+        const r = await fetch(`https://${host}/v8/finance/chart/${enc}?${qs}`, {
+          headers: { 'User-Agent': UA, 'Accept': 'application/json' }
+        });
+        if (!r.ok) throw new Error(`Yahoo HTTP ${r.status}`);
+        data = await r.json();
+        if (data && data.chart && data.chart.result && data.chart.result[0]) break;
+      } catch (e) {
+        lastErr = e;
+      }
     }
+    if (data && data.chart && data.chart.result && data.chart.result[0]) break;
   }
   if (!data || !data.chart || !data.chart.result || !data.chart.result[0]) {
     throw lastErr || new Error(`No Yahoo data returned for ${symbol}`);

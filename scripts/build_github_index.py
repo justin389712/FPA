@@ -28,29 +28,31 @@ OFFICIAL_CATALOG = {
     'PIMINIA ID': {
         'strategyNote': '全球多板块收益债券基金（PIMCO GIS UCITS，Institutional USD Accumulation 份额）',
         'fields': {
-            'name': fld('PIMCO GIS Income Fund Institutional USD Accumulation', 'FT Markets / Yahoo Finance', '2026-12-22', 'USD', '份额级'),
-            'ticker': fld('PIMINIA ID', 'Bloomberg Ticker via OpenFIGI (IE00B87KCF77)', '2026-12-22', 'USD', '份额级'),
-            'isinCusip': fld('IE00B87KCF77\n0P0000X9O0 (M*)', 'FT Markets / Yahoo Finance', '2026-12-22', 'USD', '份额级'),
-            'manager': fld('PIMCO Global Advisors (Ireland) Limited', 'FT Markets Profile', '2026-12-22', 'USD', '基金级'),
-            'shareClass': fld('Institutional', 'FT Markets / Fund Name', '2026-12-22', 'USD', '份额级'),
-            'fundInceptionDate': fld('2012-11-30', 'PIMCO / FT Markets', '2026-12-22', 'USD', '基金级'),
-            'shareInceptionDate': fld('2012-11-30', 'PIMCO / FT Markets', '2026-12-22', 'USD', '份额级'),
-            'aum': fld('112.84bn USD', 'PIMCO Official (as of 2026-11-30)', '2026-11-30', 'USD', '基金级'),
-            'expenseRatio': fld('0.55%', 'PIMCO Official / FT Markets', '2026-12-22', 'USD', '份额级'),
-            'morningstarRating': fld('★★★★★ (5/5)', 'PIMCO Official / Morningstar Overall (as of 2026-11-30)', '2026-11-30', 'USD', '份额级')
+            'name': fld('PIMCO GIS Income Fund Institutional USD Accumulation', 'FT Markets Data (IE00B87KCF77:USD)', '2026-12-24', 'USD', '份额级'),
+            'ticker': fld('PIMINIA ID', 'Bloomberg Ticker via OpenFIGI (IE00B87KCF77)', '2026-12-24', 'USD', '份额级'),
+            'isinCusip': fld('IE00B87KCF77', 'FT Markets Data (IE00B87KCF77:USD)', '2026-12-24', 'USD', '份额级'),
+            'manager': fld('Daniel J. Ivascyn (30 Nov 2012), Joshua Anderson (30 Jul 2018), Alfred T. Murata (30 Nov 2012)', 'FT Markets Data (IE00B87KCF77:USD)', '2026-12-24', 'USD', '基金级'),
+            'shareClass': fld('Institutional', 'FT Markets Data (IE00B87KCF77:USD)', '2026-12-24', 'USD', '份额级'),
+            'fundInceptionDate': fld('2012-11-30', 'FT Markets Data (IE00B87KCF77:USD)', '2026-12-24', 'USD', '基金级'),
+            'shareInceptionDate': fld('2012-11-30', 'FT Markets Data (IE00B87KCF77:USD)', '2026-12-24', 'USD', '份额级'),
+            'aum': fld('86.60bn GBP (As of Nov 30 2026)', 'FT Markets Data (IE00B87KCF77:USD)', '2026-11-30', 'GBP', '基金级'),
+            'expenseRatio': fld('0.55%', 'FT Markets Data (IE00B87KCF77:USD)', '2026-12-24', 'USD', '份额级'),
+            'morningstarRating': fld('★★★★★ (5/5)', 'FT Markets Data (Morningstar Overall)', '2026-12-24', 'USD', '份额级')
         }
     },
     'FFGSYAU LX': {
         'strategyNote': '全球短久期收益债券基金（Fidelity Funds SICAV UCITS，Y-Acc-USD 份额）',
         'fields': {
-            'name': fld('Fidelity Funds - Global Short Duration Income Fund Y-Acc-USD', 'FT Markets / Yahoo Finance', '2026-12-22', 'USD', '份额级'),
-            'ticker': fld('FFGSYAU LX', 'Bloomberg Ticker via OpenFIGI (LU1797663371)', '2026-12-22', 'USD', '份额级'),
-            'isinCusip': fld('LU1797663371\n0P0001CZEM (M*)', 'FT Markets / Yahoo Finance', '2026-12-22', 'USD', '份额级'),
-            'manager': fld('FIL Investment Management (Luxembourg) S.A.', 'FT Markets Profile', '2026-12-22', 'USD', '基金级'),
-            'shareClass': fld('Y', 'FT Markets / Fund Name', '2026-12-22', 'USD', '份额级'),
-            'fundInceptionDate': fld('2018-10-09', 'Fidelity / FT Markets', '2026-12-22', 'USD', '基金级'),
-            'shareInceptionDate': fld('2018-10-09', 'Fidelity / FT Markets', '2026-12-22', 'USD', '份额级'),
-            'morningstarRating': fld('★★★★★ (5/5)', 'FT Markets Ratings (Morningstar Overall)', '2026-12-22', 'USD', '份额级')
+            'name': fld('Fidelity Funds - Global Short Duration Income Fund Y-Acc-USD', 'FT Markets Data (LU1797663371:USD)', '2026-12-24', 'USD', '份额级'),
+            'ticker': fld('FFGSYAU LX', 'Bloomberg Ticker via OpenFIGI (LU1797663371)', '2026-12-24', 'USD', '份额级'),
+            'isinCusip': fld('LU1797663371', 'FT Markets Data (LU1797663371:USD)', '2026-12-24', 'USD', '份额级'),
+            'manager': fld('James Durance (01 Feb 2022), Timothy Foster (01 Jan 2019), Peter Khan (01 Feb 2022)', 'FT Markets Data (LU1797663371:USD)', '2026-12-24', 'USD', '基金级'),
+            'shareClass': fld('Y', 'FT Markets Data (LU1797663371:USD)', '2026-12-24', 'USD', '份额级'),
+            'fundInceptionDate': fld('2018-03-28', 'FT Markets Data (LU1797663371:USD)', '2026-12-24', 'USD', '基金级'),
+            'shareInceptionDate': fld('2018-03-28', 'FT Markets Data (LU1797663371:USD)', '2026-12-24', 'USD', '份额级'),
+            'aum': fld('2.67bn GBP (As of Nov 30 2026)', 'FT Markets Data (LU1797663371:USD)', '2026-11-30', 'GBP', '基金级'),
+            'expenseRatio': fld('0.65%', 'FT Markets Data (LU1797663371:USD)', '2026-12-24', 'USD', '份额级'),
+            'morningstarRating': fld('★★★★★ (5/5)', 'FT Markets Data (Morningstar Overall)', '2026-12-24', 'USD', '份额级')
         }
     },
     'TAIOIAU HK': {

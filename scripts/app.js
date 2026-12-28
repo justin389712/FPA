@@ -1341,6 +1341,7 @@
   }
 
   const CLOUD_API_LS_KEY = 'FUND_ANALYSIS_CLOUD_API_URL_V1';
+  const DEFAULT_CLOUD_API_URL = 'https://fpa.justin389712.workers.dev';
   let RUNTIME_CLOUD_API_URL = '';
 
   function normalizeApiBase(raw) {
@@ -1377,7 +1378,7 @@
         if (saved) return normalizeApiBase(saved);
       }
     } catch (_) {}
-    return '';
+    return DEFAULT_CLOUD_API_URL;
   }
 
   function canLiveFetch() {
@@ -1749,6 +1750,9 @@
           t.obj.returnBasis = 'FT Markets Data (Close / NAV)';
           t.obj.sourceKind = 'ft';
           t.obj.ftSymbol = ucitsFtSym;
+          if (json.meta && typeof json.meta === 'object') {
+            applyFtMetaToFundAndCatalog(t.obj, ucitsFtSym, json.meta, t.obj.asOf, t.obj.currency || 'USD');
+          }
         }
         SERIES_CACHE.delete(t.obj.id);
         okCount++;
@@ -4333,6 +4337,42 @@
     return `${mIsin[1]}:${ftCcy}`;
   }
 
+  function formatFtManagerList(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    // Format "James Durance 01 Feb 2022 Timothy Foster 01 Jan 2019" -> "James Durance (01 Feb 2022), Timothy Foster (01 Jan 2019)"
+    const parts = [];
+    const re = /([A-Za-zÀ-ÿ.\-'\s]+?)\s+(\d{2}\s+[A-Za-z]{3}\s+\d{4})/g;
+    let m;
+    while ((m = re.exec(s)) !== null) {
+      parts.push(`${m[1].trim()} (${m[2].trim()})`);
+    }
+    return parts.length ? parts.join(', ') : s;
+  }
+
+  function applyFtMetaToFundAndCatalog(fund, ftSym, fm, asOf, ccy) {
+    if (!fund || !fm || typeof fm !== 'object') return;
+    if (!fund.meta) fund.meta = {};
+    if (!fund.meta.fields) fund.meta.fields = {};
+    const cat = (!fund.isImported && STATE && STATE.officialCatalog && STATE.officialCatalog[fund.ticker]) ? STATE.officialCatalog[fund.ticker] : null;
+    if (cat && !cat.fields) cat.fields = {};
+    const srcLabel = `FT Markets Data (${ftSym})`;
+    const setBoth = (k, val, scope) => {
+      if (!val) return;
+      const rec = { value: val, source: srcLabel, asOf, currency: ccy, scope };
+      fund.meta.fields[k] = rec;
+      if (cat) cat.fields[k] = { ...rec };
+    };
+    setBoth('name', fm.name, '份额级');
+    setBoth('isinCusip', fm.isin, '份额级');
+    setBoth('aum', fm.aum, '基金级');
+    setBoth('expenseRatio', fm.expenseRatio, '份额级');
+    setBoth('morningstarRating', fm.morningstarRating, '份额级');
+    setBoth('manager', formatFtManagerList(fm.manager), '基金级');
+    setBoth('shareInceptionDate', fm.shareInceptionDate || fm.inceptionDate, '份额级');
+    setBoth('fundInceptionDate', fm.inceptionDate || fm.shareInceptionDate, '基金级');
+  }
+
   async function hydrateDefaultUcitsFromFtBeforeInit() {
     if (!canLiveFetch() || !STATE || !STATE.funds || !Array.isArray(STATE.selectedFundIds)) return;
     const targets = [];
@@ -4372,17 +4412,7 @@
         fund.sourceKind = 'ft';
         fund.ftSymbol = ftSym;
         if (json.meta && typeof json.meta === 'object') {
-          if (!fund.meta) fund.meta = {};
-          if (!fund.meta.fields) fund.meta.fields = {};
-          const fm = json.meta;
-          const setIfPresent = (k, val, scope) => {
-            if (val) fund.meta.fields[k] = { value: val, source: `FT Markets Data (${ftSym})`, asOf, currency: ccy, scope };
-          };
-          setIfPresent('aum', fm.aum, '基金级');
-          setIfPresent('expenseRatio', fm.expenseRatio, '份额级');
-          setIfPresent('morningstarRating', fm.morningstarRating, '份额级');
-          setIfPresent('manager', fm.manager, '基金级');
-          setIfPresent('shareInceptionDate', fm.shareInceptionDate, '份额级');
+          applyFtMetaToFundAndCatalog(fund, ftSym, json.meta, asOf, ccy);
         }
         SERIES_CACHE.delete(fid);
       } catch (_) {

@@ -5,6 +5,7 @@ Stdlib-only (zero pip install needed): updates scripts/market_data.json in place
 preserving prior data for any ticker whose fetch fails.
 """
 import html as html_lib
+import gzip
 import json
 import re
 import time
@@ -21,19 +22,25 @@ NOW_TS = int(time.time()) + 86400
 
 def fetch_yahoo_daily(symbol):
     enc = urllib.parse.quote(symbol, safe='')
-    qs = f'period1=0&period2={NOW_TS}&interval=1d&includeAdjustedClose=true&events=div,splits'
     last_err = None
     data = None
-    for host in ('query1.finance.yahoo.com', 'query2.finance.yahoo.com'):
-        try:
-            url = f'https://{host}/v8/finance/chart/{enc}?{qs}'
-            req = urllib.request.Request(url, headers={'User-Agent': UA, 'Accept': 'application/json'})
-            with urllib.request.urlopen(req, timeout=25) as resp:
-                data = json.loads(resp.read().decode('utf-8'))
-            if data and data.get('chart', {}).get('result'):
-                break
-        except Exception as e:
-            last_err = e
+    for p1 in (-315619200, 0):
+        qs = f'period1={p1}&period2={NOW_TS}&interval=1d&includeAdjustedClose=true&events=div,splits'
+        for host in ('query1.finance.yahoo.com', 'query2.finance.yahoo.com'):
+            try:
+                url = f'https://{host}/v8/finance/chart/{enc}?{qs}'
+                req = urllib.request.Request(url, headers={'User-Agent': UA, 'Accept': 'application/json', 'Accept-Encoding': 'gzip'})
+                with urllib.request.urlopen(req, timeout=25) as resp:
+                    raw = resp.read()
+                    if resp.headers.get('Content-Encoding') == 'gzip':
+                        raw = gzip.decompress(raw)
+                    data = json.loads(raw.decode('utf-8'))
+                if data and data.get('chart', {}).get('result'):
+                    break
+            except Exception as e:
+                last_err = e
+        if data and data.get('chart', {}).get('result'):
+            break
     if not data or not data.get('chart', {}).get('result'):
         raise last_err or RuntimeError(f'No data for {symbol}')
 

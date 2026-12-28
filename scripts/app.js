@@ -2135,8 +2135,16 @@
     const quickTickers = ['SPY', 'EFA', 'EEM', 'QQQ', 'AGG', 'GLD', 'BND', 'SPYM', 'QQQM', 'URTH', 'IEMG', 'VOO', 'VTI', 'VTSAX', 'IVV', 'XLE'];
     const quickImportedFunds = Object.values(STATE.funds || {}).filter(f => f && f.isImported);
 
-    // Stress Scenarios Performance (22 Historical Events, Exact Daily Windows)
-    const stressData = E.computeStressScenarios(funds, benchObj, E.STRESS_SCENARIOS);
+    // Stress Scenarios Performance (Historical Events >= earliest compared fund inception date)
+    const earliestFundInception = funds.reduce((minDt, f) => {
+      const d0 = f && f.series && f.series.dates && f.series.dates[0];
+      if (!d0) return minDt;
+      return (!minDt || d0 < minDt) ? d0 : minDt;
+    }, null);
+    const eligibleStressScenarios = earliestFundInception
+      ? E.STRESS_SCENARIOS.filter(sc => sc.start >= earliestFundInception)
+      : E.STRESS_SCENARIOS;
+    const stressData = E.computeStressScenarios(funds, benchObj, eligibleStressScenarios);
     const stressMetricKey = TRANSIENT.stressMetric === 'maxDrawdown' ? 'maxDrawdown' : 'cumReturn';
     const stressCat = TRANSIENT.stressCategory || 'ALL';
     const stressSort = TRANSIENT.stressSort || 'newest';
@@ -2775,9 +2783,8 @@
             <div class="period-bar" id="riskPeriodBar">
               ${PERIOD_OPTIONS.map(p => `<button type="button" class="p-btn ${STATE.riskPeriod === p.key ? 'active' : ''}" data-risk-period="${p.key}">${p.label === '成立以来' ? 'Since Inception' : (p.label === '自定义' ? 'Custom' : p.label)}</button>`).join('')}
             </div>
-            <div class="risk-actions">
-              <button type="button" class="btn btn-secondary btn-sm desktop-only" id="btnToggleRiskLayout">${STATE.riskLayout === 'single' ? 'Compact View' : 'Wide View'}</button>
-              <button type="button" class="btn btn-primary btn-sm" id="btnExportRiskCsv">Export Raw CSV</button>
+            <div class="dl-group">
+              <button type="button" class="btn-dl" id="btnExportRiskCsv" title="Download Return &amp; Risk Matrix CSV">CSV</button>
             </div>
           </div>
         </div>
@@ -3668,13 +3675,6 @@
       showToast(`风险矩阵自定义区间已应用：${s} 至 ${e}（不影响累计图与固定区间表）。`, 'success');
     });
 
-    // 风险表桌面排版切换（双行 vs 单行加宽）
-    const btnLayout = document.getElementById('btnToggleRiskLayout');
-    if (btnLayout) btnLayout.addEventListener('click', () => {
-      STATE.riskLayout = STATE.riskLayout === 'single' ? 'double' : 'single';
-      renderAll();
-    });
-
     // 窄屏风险表基金选择器
     const selNarrow = document.getElementById('selNarrowRiskFund');
     if (selNarrow) selNarrow.addEventListener('change', () => {
@@ -3755,7 +3755,7 @@
     };
     document.querySelectorAll('[data-dl-csv]').forEach(btn => {
       const kind = btn.getAttribute('data-dl-csv');
-      if (['totalReturn', 'returnRisk', 'calendarYear', 'rollReturn', 'rollVol', 'rollSharpe', 'rollBeta', 'monthlyDist', 'monthlyExcessDist', 'drawdownSeries'].includes(kind)) {
+      if (['totalReturn', 'returnRisk', 'calendarYear', 'rollReturn', 'rollVol', 'rollActiveRet', 'rollTe', 'rollSharpe', 'rollIr', 'rollBeta', 'rollAlpha', 'rollCorr', 'monthlyDist', 'monthlyExcessDist', 'drawdownSeries'].includes(kind)) {
         return; // 这些属于纯图表，已在 [data-dl-png] 处添加了放大按钮
       }
       if (!btn.parentNode || btn.parentNode.querySelector(`[data-zoom-table="${kind}"]`)) return;

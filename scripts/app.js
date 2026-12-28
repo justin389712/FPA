@@ -924,6 +924,7 @@
     }
     persistLocalBenchmarks();
     renderAll();
+    refreshBuiltInTargetIfStale(STATE.funds[targetId], 'fund');
     showToast(`已${replaceId ? '替换并' : ''}登记基金 ${ticker}${STATE.officialCatalog[ticker] ? '（已自动关联独立官方资料底库）' : ''}。`, 'success');
   }
 
@@ -3528,6 +3529,8 @@
         }
         if (bSel) { STATE.benchmarkId = chosenBench; persistLocalBenchmarks(); }
         renderAll();
+        if (STATE.references[STATE.benchmarkId]) refreshBuiltInTargetIfStale(STATE.references[STATE.benchmarkId], 'ref');
+        if (STATE.references[STATE.rfSeriesId]) refreshBuiltInTargetIfStale(STATE.references[STATE.rfSeriesId], 'ref');
         showToast('无风险收益与业绩基准设置已应用。', 'success');
       });
 
@@ -4360,54 +4363,113 @@
     setBoth('fundInceptionDate', fm.inceptionDate || fm.shareInceptionDate, '基金级');
   }
 
+  function isSeriesStaleForLiveRefresh(asOfIso) {
+    if (!asOfIso || typeof asOfIso !== 'string') return true;
+    const tAsOf = Date.parse(asOfIso + 'T00:00:00Z');
+    if (!Number.isFinite(tAsOf)) return true;
+    const now = new Date();
+    const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+    return ((todayUtc - tAsOf) / 86400000) >= 1;
+  }
+
+  async function fetchAndUpdateBuiltInTarget(obj, kind, timeoutMs) {
+    if (!obj || obj.isImported) return false;
+    const key = `${kind}:${obj.id}`;
+    if (!TRANSIENT.liveRefreshedKeys) TRANSIENT.liveRefreshedKeys = new Set();
+    const ftSym = (kind === 'fund') ? resolveDefaultUcitsFtSymbol(obj) : null;
+    const reqUrl = ftSym
+      ? apiUrl(`/api/ft/chart?symbol=${encodeURIComponent(ftSym)}&years=25`)
+      : apiUrl(`/api/yahoo/chart?symbol=${encodeURIComponent(obj.ticker)}`);
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, timeoutMs || 12000) : null;
+    try {
+      const resp = await fetch(
+        reqUrl,
+        ctrl ? { cache: 'no-store', signal: ctrl.signal } : { cache: 'no-store' }
+      );
+      if (!resp || !resp.ok) return false;
+      const json = await resp.json();
+      if (!json || !json.ok || !Array.isArray(json.rows) || json.rows.length < 2) return false;
+      const rawRows = (String(obj.ticker || '').toUpperCase() === '^IRX')
+        ? convertAnnualYieldRowsToTri(json.rows)
+        : json.rows;
+      const cleaned = E.validateAndCleanSeries(rawRows, obj.seriesType || 'price');
+      if (cleaned.dates.length < 2) return false;
+      const encoded = encodeRowsIntoPool(cleaned.dates.map((d, i) => [d, cleaned.values[i]]));
+      const asOf = cleaned.dates[cleaned.dates.length - 1];
+      const ccy = json.currency || obj.currency || 'USD';
+      obj.idxArr = encoded.idxArr;
+      obj.valArr = encoded.valArr;
+      obj.asOf = asOf;
+      obj.currency = ccy;
+      if (ftSym) {
+        obj.source = `FT Markets Data (${ftSym})`;
+        obj.returnBasis = 'FT Markets Data (Close / NAV)';
+        obj.sourceKind = 'ft';
+        obj.ftSymbol = ftSym;
+        if (json.meta && typeof json.meta === 'object') {
+          applyFtMetaToFundAndCatalog(obj, ftSym, json.meta, asOf, ccy);
+        }
+      }
+      SERIES_CACHE.delete(obj.id);
+      TRANSIENT.liveRefreshedKeys.add(key);
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  function refreshBuiltInTargetIfStale(obj, kind) {
+    if (!canLiveFetch() || !obj || obj.isImported) return;
+    if (kind === 'ref' && obj.id === 'FF_RF_DAILY') return;
+    const key = `${kind}:${obj.id}`;
+    if (TRANSIENT.liveRefreshedKeys && TRANSIENT.liveRefreshedKeys.has(key)) return;
+    const ftSym = (kind === 'fund') ? resolveDefaultUcitsFtSymbol(obj) : null;
+    if (!ftSym && !isSeriesStaleForLiveRefresh(obj.asOf)) return;
+    fetchAndUpdateBuiltInTarget(obj, kind, 12000).then(ok => {
+      if (ok) {
+        STATE.meta.fetchedAtUtc = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+        renderAll();
+      }
+    });
+  }
+
   async function hydrateDefaultUcitsFromFtBeforeInit() {
     if (!canLiveFetch() || !STATE || !STATE.funds || !Array.isArray(STATE.selectedFundIds)) return;
     const targets = [];
+    const seen = new Set();
     for (const fid of STATE.selectedFundIds) {
       const f = STATE.funds[fid];
+      if (!f || f.isImported) continue;
       const ftSym = resolveDefaultUcitsFtSymbol(f);
-      if (f && ftSym) targets.push({ fid, fund: f, ftSym });
+      if (ftSym || isSeriesStaleForLiveRefresh(f.asOf)) {
+        targets.push({ kind: 'fund', obj: f });
+        seen.add(`fund:${f.id}`);
+      }
+    }
+    const activeRefIds = [STATE.benchmarkId, STATE.rfSeriesId].filter(Boolean);
+    for (const rid of activeRefIds) {
+      const r = STATE.references && STATE.references[rid];
+      if (!r || r.isImported || rid === 'FF_RF_DAILY') continue;
+      const rk = `ref:${r.id}`;
+      if (seen.has(rk)) continue;
+      if (isSeriesStaleForLiveRefresh(r.asOf)) {
+        targets.push({ kind: 'ref', obj: r });
+        seen.add(rk);
+      }
     }
     if (!targets.length) return;
     const appEl = document.getElementById('app');
     if (appEl) {
-      const lbls = targets.map(t => esc(t.fund.ticker || t.fid)).join(', ');
-      appEl.innerHTML = `<style>@keyframes ftInitSpin{to{transform:rotate(360deg)}}</style><div style="min-height:48vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:#475569;font-size:13px;padding:24px;text-align:center"><div style="width:26px;height:26px;border:2.5px solid #e2e8f0;border-top-color:#1d4ed8;border-radius:50%;animation:ftInitSpin .8s linear infinite"></div><div>Importing default UCITS fund data from FT Markets (${lbls})...</div></div>`;
+      const lbls = targets.filter(t => t.kind === 'fund').map(t => esc(t.obj.ticker || t.obj.id)).join(', ');
+      appEl.innerHTML = `<style>@keyframes ftInitSpin{to{transform:rotate(360deg)}}</style><div style="min-height:48vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:#475569;font-size:13px;padding:24px;text-align:center"><div style="width:26px;height:26px;border:2.5px solid #e2e8f0;border-top-color:#1d4ed8;border-radius:50%;animation:ftInitSpin .8s linear infinite"></div><div>Updating latest market data${lbls ? ` (${lbls})` : ''}...</div></div>`;
     }
-    await Promise.allSettled(targets.map(async ({ fid, fund, ftSym }) => {
-      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, 12000) : null;
-      try {
-        const resp = await fetch(
-          apiUrl(`/api/ft/chart?symbol=${encodeURIComponent(ftSym)}&years=25`),
-          ctrl ? { cache: 'no-store', signal: ctrl.signal } : { cache: 'no-store' }
-        );
-        if (!resp || !resp.ok) return;
-        const json = await resp.json();
-        if (!json || !json.ok || !Array.isArray(json.rows) || json.rows.length < 2) return;
-        const cleaned = E.validateAndCleanSeries(json.rows, 'price');
-        if (cleaned.dates.length < 2) return;
-        const encoded = encodeRowsIntoPool(cleaned.dates.map((d, i) => [d, cleaned.values[i]]));
-        const asOf = cleaned.dates[cleaned.dates.length - 1];
-        const ccy = json.currency || fund.currency || 'USD';
-        fund.idxArr = encoded.idxArr;
-        fund.valArr = encoded.valArr;
-        fund.asOf = asOf;
-        fund.currency = ccy;
-        fund.source = `FT Markets Data (${ftSym})`;
-        fund.returnBasis = 'FT Markets Data (Close / NAV)';
-        fund.sourceKind = 'ft';
-        fund.ftSymbol = ftSym;
-        if (json.meta && typeof json.meta === 'object') {
-          applyFtMetaToFundAndCatalog(fund, ftSym, json.meta, asOf, ccy);
-        }
-        SERIES_CACHE.delete(fid);
-      } catch (_) {
-        // Fallback silently to embedded data on timeout or network error
-      } finally {
-        if (timer) clearTimeout(timer);
-      }
-    }));
+    const results = await Promise.allSettled(targets.map(t => fetchAndUpdateBuiltInTarget(t.obj, t.kind, 12000)));
+    if (results.some(r => r.status === 'fulfilled' && r.value)) {
+      STATE.meta.fetchedAtUtc = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+    }
   }
 
   function extractLookupCodeFromFund(f) {

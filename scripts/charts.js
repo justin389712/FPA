@@ -756,10 +756,11 @@
       shape: 'line',
       dashed: Boolean(s.isBenchmark)
     }));
-    const rollLeg = isRet ? { rows: [], totalH: 0 } : layoutBottomLegend(rollLegItems, W - 48 - 18, 10.5);
-    const baseH = isRet ? 255 : (isVol ? 345 : 262);
-    const H = baseH + (isRet ? 0 : (12 + rollLeg.totalH));
-    const pad = { top: 14, right: 18, bottom: isRet ? 26 : (40 + rollLeg.totalH), left: 48 };
+    const hasPosTable = isRet || isActiveRet;
+    const rollLeg = hasPosTable ? { rows: [], totalH: 0 } : layoutBottomLegend(rollLegItems, W - 48 - 18, 10.5);
+    const baseH = hasPosTable ? 255 : ((isVol || isTe) ? 345 : 262);
+    const H = baseH + (hasPosTable ? 0 : (12 + rollLeg.totalH));
+    const pad = { top: 14, right: 18, bottom: hasPosTable ? 26 : (40 + rollLeg.totalH), left: 48 };
     const plotW = W - pad.left - pad.right;
     const plotH = H - pad.top - pad.bottom;
 
@@ -771,8 +772,15 @@
     const yMap = v => pad.top + plotH - ((v - yLo) / Math.max(1e-9, yHi - yLo)) * plotH;
 
     let badgesHtml = '';
-    if (isRet) {
-      const totals = rollingSeries.map(s => s.totalWindows).filter(v => Number.isFinite(v) && v > 0);
+    if (hasPosTable) {
+      const statBySeries = rollingSeries.map(s => {
+        if (isRet) {
+          return { total: Number(s.totalWindows) || 0, pos: Number(s.posWindows) || 0 };
+        }
+        const pts = (s[propKey] || []).filter(p => p && Number.isFinite(p.value));
+        return { total: pts.length, pos: pts.filter(p => p.value > 0).length };
+      });
+      const totals = statBySeries.map(st => st.total).filter(v => Number.isFinite(v) && v > 0);
       const minTot = totals.length ? Math.min(...totals) : 0;
       const maxTot = totals.length ? Math.max(...totals) : 0;
       const totHeader = minTot === maxTot ? `Total: ${maxTot}` : `Total: ${minTot}–${maxTot}`;
@@ -790,12 +798,12 @@
         const iconStyle = `display:inline-block;width:8px;height:8px;border-radius:50%;background:${c}`;
         return `<th class="roll-th-fund" title="${esc(lbl)}"><div class="roll-th-dot"><i style="${iconStyle}"></i></div><div class="roll-th-name">${esc(lbl)}</div></th>`;
       }).join('');
-      const cntCells = rollingSeries.map(s => {
-        const diffNote = (minTot !== maxTot && s.totalWindows > 0) ? `/${s.totalWindows}` : '';
-        return `<td>${s.totalWindows > 0 ? `${s.posWindows}${diffNote}` : '—'}</td>`;
+      const cntCells = statBySeries.map(st => {
+        const diffNote = (minTot !== maxTot && st.total > 0) ? `/${st.total}` : '';
+        return `<td>${st.total > 0 ? `${st.pos}${diffNote}` : '—'}</td>`;
       }).join('');
-      const pctCells = rollingSeries.map(s => {
-        const ratio = s.totalWindows > 0 ? `${((s.posWindows / s.totalWindows) * 100).toFixed(1)}%` : '—';
+      const pctCells = statBySeries.map(st => {
+        const ratio = st.total > 0 ? `${((st.pos / st.total) * 100).toFixed(1)}%` : '—';
         return `<td>${ratio}</td>`;
       }).join('');
       badgesHtml = `<div class="roll-pos-table-wrap"><table class="roll-pos-table">${colgroup}<thead><tr><th class="roll-pos-corner">${esc(totHeader)}</th>${hdrCells}</tr></thead><tbody><tr><td class="roll-pos-rowlbl">Pos. Per.</td>${cntCells}</tr><tr><td class="roll-pos-rowlbl">Pos. %</td>${pctCells}</tr></tbody></table></div>`;

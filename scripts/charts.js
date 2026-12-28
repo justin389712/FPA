@@ -777,7 +777,7 @@
         if (isRet) {
           return { total: Number(s.totalWindows) || 0, pos: Number(s.posWindows) || 0 };
         }
-        const pts = (s[propKey] || []).filter(p => p && Number.isFinite(p.value));
+        const pts = getPts(s).filter(p => p && Number.isFinite(p.value));
         return { total: pts.length, pos: pts.filter(p => p.value > 0).length };
       });
       const totals = statBySeries.map(st => st.total).filter(v => Number.isFinite(v) && v > 0);
@@ -826,7 +826,7 @@
       svg += `<line x1="${x.toFixed(1)}" y1="${plotBottom.toFixed(1)}" x2="${x.toFixed(1)}" y2="${(plotBottom + 3.5).toFixed(1)}" stroke="var(--axis-strong)"/>`;
       svg += `<text x="${x.toFixed(1)}" y="${(plotBottom + 17).toFixed(1)}" text-anchor="${i === 0 ? 'start' : (i === xCount - 1 ? 'end' : 'middle')}" class="axis-text rolling-axis" font-size="10.5">${allDates[idx].slice(0, 7)}</text>`;
     }
-    if (!isRet) svg += renderBottomLegendSvg(rollLeg, pad.left, plotW, plotBottom + 36);
+    if (!hasPosTable) svg += renderBottomLegendSvg(rollLeg, pad.left, plotW, plotBottom + 36);
 
     const seriesMeta = rollingSeries.map((s, si) => {
       const pts = getPts(s);
@@ -856,7 +856,7 @@
 
     container.innerHTML = svg;
 
-    if (isRet) {
+    if (hasPosTable) {
       const posWrap = container.querySelector('.roll-pos-table-wrap');
       const posTbl = posWrap ? posWrap.querySelector('.roll-pos-table') : null;
       if (posTbl && posWrap && posWrap.clientWidth > 0) {

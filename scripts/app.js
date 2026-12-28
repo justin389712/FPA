@@ -803,7 +803,8 @@
         throw new Error(json.error || `HTTP ${resp.status}`);
       }
       const sym = String(json.symbol || q).toUpperCase();
-      const cleaned = E.validateAndCleanSeries(json.rows, 'price');
+      const isIrxCustom = String(json.symbol || raw || '').trim().toUpperCase() === '^IRX';
+      const cleaned = E.validateAndCleanSeries(isIrxCustom ? convertAnnualYieldRowsToTri(json.rows) : json.rows, 'price');
       if (cleaned.dates.length < 2) throw new Error('清洗后有效价格不足 2 条');
       const encoded = encodeRowsIntoPool(cleaned.dates.map((d, i) => [d, cleaned.values[i]]));
       const uid = `YF_${sym.replace(/[^A-Z0-9]/g, '_')}_${Date.now().toString(36).slice(-4)}`;
@@ -1683,6 +1684,26 @@
   }
 
   // ---------------- 可选本机 Yahoo 联网刷新（仅 127.0.0.1 服务模式） ----------------
+  function convertAnnualYieldRowsToTri(rows) {
+    if (!Array.isArray(rows) || rows.length < 2) return rows || [];
+    const sorted = rows
+      .filter(r => Array.isArray(r) && r.length >= 2 && r[0] && Number.isFinite(Number(r[1])))
+      .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    if (sorted.length < 2) return sorted;
+    const out = [[sorted[0][0], 100]];
+    const msPerDay = 86400000;
+    let prevTs = Date.parse(sorted[0][0] + 'T00:00:00Z');
+    for (let i = 1; i < sorted.length; i++) {
+      const curTs = Date.parse(sorted[i][0] + 'T00:00:00Z');
+      const dtDays = Math.max(0, (curTs - prevTs) / msPerDay);
+      const yPrev = Math.max(0, Number(sorted[i - 1][1])) / 100;
+      const curVal = out[out.length - 1][1] * Math.pow(1 + yPrev, dtDays / 365.25);
+      out.push([sorted[i][0], Math.round(curVal * 1e6) / 1e6]);
+      prevTs = curTs;
+    }
+    return out;
+  }
+
   async function handleLocalYahooRefresh() {
     if (!canLiveFetch()) {
       showToast('当前为离线 file:// 或预览模式；如需联网刷新 Yahoo 行情，请使用配套 Windows Yahoo 联网包中的本地服务启动。原有数据已保留。', 'warn');
@@ -1713,7 +1734,10 @@
         if (!json.ok || !Array.isArray(json.rows) || json.rows.length < 2) {
           throw new Error(json.error || '返回行情为空');
         }
-        const cleaned = E.validateAndCleanSeries(json.rows, t.obj.seriesType || 'price');
+        const rawRows = (String(t.obj.ticker || '').toUpperCase() === '^IRX')
+          ? convertAnnualYieldRowsToTri(json.rows)
+          : json.rows;
+        const cleaned = E.validateAndCleanSeries(rawRows, t.obj.seriesType || 'price');
         if (cleaned.dates.length < 2) throw new Error('清洗后有效数据不足');
         const encoded = encodeRowsIntoPool(cleaned.dates.map((d, i) => [d, cleaned.values[i]]));
         t.obj.idxArr = encoded.idxArr;
@@ -2069,7 +2093,7 @@
 
     const formatRfLabel = (r) => {
       if (r.id === 'FF_RF_DAILY') return `Fama-French · Ken French Daily RF Series (${r.currency})`;
-      if (r.id === '^IRX') return `^IRX · US 13-Week Treasury Bill Yield (${r.currency})`;
+      if (r.id === '^IRX') return `^IRX · US 13-Week T-Bill Total Return (${r.currency})`;
       if (r.id === 'BIL') return 'BIL ETF';
       return `${r.ticker} · ${r.name} (${r.currency})`;
     };
@@ -2080,7 +2104,7 @@
     for (const rid of Object.keys(STATE.references)) {
       const r = STATE.references[rid];
       if (r.seriesType !== 'annual_rate') {
-        const label = (rid === 'BIL' || rid === 'FF_RF_DAILY')
+        const label = (rid === 'BIL' || rid === 'FF_RF_DAILY' || rid === '^IRX')
           ? formatRfLabel(r)
           : `${r.ticker} · ${r.name} (${r.currency})`;
         if (r.isImported) savedCustomBenchOpts.push({ id: r.id, label });
@@ -2836,7 +2860,7 @@
                 <h4>回报口径与严格边界</h4>
                 <ul>
                   <li><b>总回报口径</b>：默认 ETF 与共同基金采用 <code>Adjusted Close</code>（反映分红再投资总回报）；基准 <code>^SP500TR</code> 为标普 500 全收益指数，<code>^GSPC</code> 为价格指数（不含分红），不混称。</li>
-                  <li><b>无风险参考 (RF)</b>：固定有效年利率按 <code>(1+r)^(1/252)-1</code> 逐期复合；<code>^IRX</code> 为有效年利率序列（使用区间起点已知真实利率）；<code>BIL</code> 仅为短期美债 ETF 代理，不保证无风险。RF 不可用时不回退固定 RF。</li>
+                  <li><b>无风险参考 (RF)</b>：固定有效年利率按 <code>(1+r)^(1/252)-1</code> 逐期复合；<code>^IRX</code> 已按实际日历天数 <code>(1+y/100)^(Δd/365.25)</code> 复利转化为总回报指数 (Total Return Index)，可同时作为无风险利率 (RF) 与业绩基准 (Benchmark) 使用；<code>BIL</code> 仅为短期美债 ETF 代理，不保证无风险。RF 不可用时不回退固定 RF。</li>
                   <li><b>年化与近零保护</b>：CAGR 按 365.25 天/年；风险矩阵年化指标需同时满足跨度 ≥365 天、观察数 ≥200 且可靠日频；近零分母阈值 <code>1e-14</code>，不以无穷大或 0 冒充。</li>
                 </ul>
               </div>

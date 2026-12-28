@@ -1227,11 +1227,11 @@
       return wrapPrice(rows, `RF (${rfObj.id === 'FF_RF_DAILY' ? 'Fama-French' : (rfObj.ticker || 'RF')})`);
     }
     if (rfObj.seriesType === 'annual_rate') {
-      const scale = Number(rfObj.rateScale) || 100;
+      const scale = Number(rfObj.rateScale) || 1;
       const rows = [[s.dates[0], 100]];
       for (let i = 1; i < s.dates.length; i++) {
         const dtDays = Math.max(0, diffCalendarDays(s.dates[i - 1], s.dates[i]));
-        const rAnn = Number(s.values[i - 1]) / scale;
+        const rAnn = Number(s.values[i - 1]) * scale;
         const prev = rows[i - 1][1];
         rows.push([s.dates[i], Number.isFinite(rAnn) && rAnn > -1 ? prev * Math.pow(1 + rAnn, dtDays / CALENDAR_DAYS_PER_YEAR) : prev]);
       }

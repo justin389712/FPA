@@ -1,5 +1,6 @@
 import hashlib
 import json
+from datetime import date as _date
 import os
 import zipfile
 from pathlib import Path
@@ -320,10 +321,25 @@ for d, _ in kf_data['rows']:
 date_pool = sorted(all_dates)
 date_to_idx = {d: i for i, d in enumerate(date_pool)}
 
-def pack_series(sym):
+def convert_yield_to_tri_rows(rows):
+    if not rows:
+        return []
+    tri = [[rows[0][0], 100.0]]
+    d_prev = _date.fromisoformat(rows[0][0])
+    for i in range(1, len(rows)):
+        d_cur = _date.fromisoformat(rows[i][0])
+        dt_days = max(0, (d_cur - d_prev).days)
+        y_prev = max(0.0, float(rows[i - 1][1])) / 100.0
+        cur_v = tri[-1][1] * ((1.0 + y_prev) ** (dt_days / 365.25))
+        tri.append([rows[i][0], round(cur_v, 6)])
+        d_prev = d_cur
+    return tri
+
+def pack_series(sym, convert_yield_tri=False):
     sObj = mdata['series'][sym]
-    idx_arr = [date_to_idx[d] for d, _ in sObj['rows']]
-    val_arr = [round(v, 6) for _, v in sObj['rows']]
+    rows = convert_yield_to_tri_rows(sObj['rows']) if convert_yield_tri else sObj['rows']
+    idx_arr = [date_to_idx[d] for d, _ in rows]
+    val_arr = [round(v, 6) for _, v in rows]
     return idx_arr, val_arr, sObj
 
 default_funds = {}
@@ -371,11 +387,11 @@ ref_specs = [
     ('VTI', 'Vanguard Total Stock Market ETF', 'price', 1, 'Adjusted Close (含分红再投资总回报)'),
     ('QQQ', 'Invesco QQQ Trust (Nasdaq-100 ETF)', 'price', 1, 'Adjusted Close (含分红再投资总回报)'),
     ('BND', 'Vanguard Total Bond Market ETF', 'price', 1, 'Adjusted Close (含分红再投资总回报)'),
-    ('^IRX', '美国 13 周国库券年化收益率', 'annual_rate', 0.01, 'Annualized Yield (有效年利率序列)'),
+    ('^IRX', 'US 13-Week Treasury Bill Total Return Index', 'price', 1, 'Total Return Index (Compounded from ^IRX Annualized Yield, Act/365.25)'),
     ('BIL', 'SPDR 1-3M 美债 ETF (RF代理，非无风险保证)', 'price', 1, 'Adjusted Close (ETF市价复权，仅作RF代理)')
 ]
 for sym, cname, stype, rscale, basis in ref_specs:
-    idx_arr, val_arr, sObj = pack_series(sym)
+    idx_arr, val_arr, sObj = pack_series(sym, convert_yield_tri=(sym == '^IRX'))
     references[sym] = {
         'id': sym,
         'ticker': sym,

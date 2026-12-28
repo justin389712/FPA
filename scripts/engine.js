@@ -1855,7 +1855,12 @@
       const retPoints = [];
       const volPoints = [];
       const sharpePoints = [];
+      const activeRetPoints = [];
+      const tePoints = [];
+      const irPoints = [];
       const betaPoints = [];
+      const alphaPoints = [];
+      const corrPoints = [];
       let posCount = 0;
 
       // Pre-compute monthly RF map & monthly Benchmark map by YYYY-MM (aligned with Return & Risk Matrix monthly methodology)
@@ -1872,7 +1877,7 @@
       const benchMonthlyMap = new Map();
       if (benchObj && benchObj.series && benchObj.currency === fund.currency && months.length >= windowMonths) {
         const bmRes = extractCompleteMonthsFromPrice(benchObj.series, months[0].startDate, months[months.length - 1].endDate);
-        if (bmRes && bmRes.map) bmRes.map.forEach((v, k) => benchMonthlyMap.set(k, v.ret));
+        if (bmRes && bmRes.map) bmRes.map.forEach((v, k) => benchMonthlyMap.set(k, v));
       }
 
       if (months.length >= windowMonths) {
@@ -1917,25 +1922,69 @@
             }
           }
 
-          // 3) Rolling Beta vs active Benchmark (Monthly: Cov(r_f,m, r_b,m) / Var(r_b,m))
+          // 3) Benchmark-relative rolling metrics (Active Return, Tracking Error, Information Ratio, Beta, Alpha, Correlation)
           if (benchMonthlyMap.size > 0) {
-            const pf = [], pb = [];
+            const pf = [], pb = [], pDiff = [], bmSlice = [];
+            const exF = [], exB = [];
             for (const m of slice) {
               if (benchMonthlyMap.has(m.ym)) {
+                const bm = benchMonthlyMap.get(m.ym);
+                bmSlice.push(bm);
                 pf.push(m.ret);
-                pb.push(benchMonthlyMap.get(m.ym));
+                pb.push(bm.ret);
+                pDiff.push(m.ret - bm.ret);
+                if (rfMonthlyMap.has(m.ym)) {
+                  const rfv = rfMonthlyMap.get(m.ym);
+                  exF.push(m.ret - rfv);
+                  exB.push(bm.ret - rfv);
+                }
+              }
+            }
+            // Rolling Annualized Active Return (CAGR_fund - CAGR_bench over identical rolling window)
+            if (bmSlice.length === slice.length) {
+              const bStartVal = bmSlice[0].startVal;
+              const bEndVal = bmSlice[bmSlice.length - 1].endVal;
+              const bCalDays = diffCalendarDays(bmSlice[0].startDate, bmSlice[bmSlice.length - 1].endDate);
+              if (bStartVal > 0 && bEndVal > 0 && bCalDays > 0) {
+                const bAnnRet = Math.pow(bEndVal / bStartVal, CALENDAR_DAYS_PER_YEAR / bCalDays) - 1;
+                activeRetPoints.push({ date: winEndDt, ym: ymEnd, value: annRet - bAnnRet });
               }
             }
             if (pf.length >= minMonthlyPts) {
+              // Rolling Annualized Tracking Error & Information Ratio
+              const teSd = sampleStd(pDiff);
+              if (teSd !== null) {
+                tePoints.push({ date: winEndDt, ym: ymEnd, value: teSd * SQRT_12 });
+                if (teSd > EPS) {
+                  irPoints.push({ date: winEndDt, ym: ymEnd, value: (mean(pDiff) / teSd) * SQRT_12 });
+                }
+              }
+              // Rolling Beta, Correlation, and Annualized Jensen's Alpha
               const mf = mean(pf), mb = mean(pb);
-              let cov = 0, vb = 0;
+              let cov = 0, vb = 0, vf = 0;
               for (let k = 0; k < pf.length; k++) {
                 const df = pf[k] - mf, db = pb[k] - mb;
                 cov += df * db;
                 vb += db * db;
+                vf += df * df;
               }
+              let betaVal = null;
               if (vb > EPS) {
-                betaPoints.push({ date: winEndDt, ym: ymEnd, value: cov / vb });
+                betaVal = cov / vb;
+                betaPoints.push({ date: winEndDt, ym: ymEnd, value: betaVal });
+              }
+              if (vf > EPS && vb > EPS) {
+                const rawCorr = cov / Math.sqrt(vf * vb);
+                corrPoints.push({ date: winEndDt, ym: ymEnd, value: Math.max(-1, Math.min(1, rawCorr)) });
+              }
+              if (betaVal !== null) {
+                if (exF.length >= minMonthlyPts) {
+                  const alphaAnn = 12 * (mean(exF) - betaVal * mean(exB));
+                  alphaPoints.push({ date: winEndDt, ym: ymEnd, value: alphaAnn });
+                } else {
+                  const alphaAnn = 12 * (mf - betaVal * mb);
+                  alphaPoints.push({ date: winEndDt, ym: ymEnd, value: alphaAnn });
+                }
               }
             }
           }
@@ -1947,7 +1996,12 @@
         retPoints,
         volPoints,
         sharpePoints,
+        activeRetPoints,
+        tePoints,
+        irPoints,
         betaPoints,
+        alphaPoints,
+        corrPoints,
         posWindows: posCount,
         totalWindows: retPoints.length,
         posRatio: retPoints.length > 0 ? posCount / retPoints.length : null

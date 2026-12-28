@@ -2508,7 +2508,7 @@
         <div id="chartAnnual"></div>
       </section>
 
-      <!-- 模块 4：Rolling Analysis（1Y / 3Y / 5Y 标签切换，严格落在主图选区内） -->
+      <!-- 模块 4：Rolling Analysis（1Y / 3Y / 5Y 标签切换，2列×4行共8图，严格落在主图选区内） -->
       <section class="card">
         <div class="card-head">
           <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
@@ -2517,14 +2517,24 @@
               ${ROLLING_OPTIONS.map(r => `<button type="button" class="p-btn ${(STATE.rollingWindow || '1Y') === r.key ? 'active' : ''}" data-rolling-window="${r.key}">${r.label}</button>`).join('')}
             </div>
           </div>
-
         </div>
-        <div class="rolling-grid">
-          <div class="subcard"><div class="subcard-head"><h3>${esc(STATE.rollingWindow || '1Y')} Rolling Annualized Return</h3><div class="dl-group"><button type="button" class="btn-dl" data-dl-png="chartRollRet" data-dl-title="${esc(STATE.rollingWindow || '1Y')} Rolling Annualized Return">COPY</button><button type="button" class="btn-dl" data-dl-csv="rollReturn">CSV</button></div></div><div id="chartRollRet"></div></div>
-          <div class="subcard"><div class="subcard-head"><h3>${esc(STATE.rollingWindow || '1Y')} Rolling Annualized Volatility</h3><div class="dl-group"><button type="button" class="btn-dl" data-dl-png="chartRollVol" data-dl-title="${esc(STATE.rollingWindow || '1Y')} Rolling Annualized Volatility">COPY</button><button type="button" class="btn-dl" data-dl-csv="rollVol">CSV</button></div></div><div id="chartRollVol"></div></div>
-          <div class="subcard"><div class="subcard-head"><h3>${esc(STATE.rollingWindow || '1Y')} Rolling Sharpe Ratio</h3><div class="dl-group"><button type="button" class="btn-dl" data-dl-png="chartRollSharpe" data-dl-title="${esc(STATE.rollingWindow || '1Y')} Rolling Sharpe Ratio">COPY</button><button type="button" class="btn-dl" data-dl-csv="rollSharpe">CSV</button></div></div><div id="chartRollSharpe"></div></div>
-          <div class="subcard"><div class="subcard-head"><h3>${esc(STATE.rollingWindow || '1Y')} Rolling Beta${benchObj ? ` vs ${esc(benchObj.ticker)}` : ''}</h3><div class="dl-group"><button type="button" class="btn-dl" data-dl-png="chartRollBeta" data-dl-title="${esc(STATE.rollingWindow || '1Y')} Rolling Beta">COPY</button><button type="button" class="btn-dl" data-dl-csv="rollBeta">CSV</button></div></div><div id="chartRollBeta"></div></div>
-        </div>
+        ${(() => {
+          const rw = esc(STATE.rollingWindow || '1Y');
+          const bmSuffix = benchObj ? ` vs ${esc(benchObj.ticker)}` : '';
+          const cards = [
+            { id: 'chartRollRet', title: `${rw} Rolling Annualized Return`, dlTitle: `${rw} Rolling Annualized Return`, csv: 'rollReturn' },
+            { id: 'chartRollVol', title: `${rw} Rolling Annualized Volatility`, dlTitle: `${rw} Rolling Annualized Volatility`, csv: 'rollVol' },
+            { id: 'chartRollActiveRet', title: `${rw} Rolling Annualized Active Return${bmSuffix}`, dlTitle: `${rw} Rolling Annualized Active Return`, csv: 'rollActiveRet' },
+            { id: 'chartRollTe', title: `${rw} Rolling Annualized Tracking Error${bmSuffix}`, dlTitle: `${rw} Rolling Annualized Tracking Error`, csv: 'rollTe' },
+            { id: 'chartRollSharpe', title: `${rw} Rolling Annualized Sharpe Ratio`, dlTitle: `${rw} Rolling Annualized Sharpe Ratio`, csv: 'rollSharpe' },
+            { id: 'chartRollIr', title: `${rw} Rolling Annualized Information Ratio${bmSuffix}`, dlTitle: `${rw} Rolling Annualized Information Ratio`, csv: 'rollIr' },
+            { id: 'chartRollBeta', title: `${rw} Rolling Beta${bmSuffix}`, dlTitle: `${rw} Rolling Beta`, csv: 'rollBeta' },
+            { id: 'chartRollAlpha', title: `${rw} Rolling Annualized Alpha${bmSuffix}`, dlTitle: `${rw} Rolling Annualized Alpha`, csv: 'rollAlpha' }
+          ];
+          return `<div class="rolling-grid">${cards.map(c => `
+            <div class="subcard"><div class="subcard-head"><h3>${c.title}</h3><div class="dl-group"><button type="button" class="btn-dl" data-dl-png="${c.id}" data-dl-title="${c.dlTitle}">COPY</button><button type="button" class="btn-dl" data-dl-csv="${c.csv}">CSV</button></div></div><div id="${c.id}"></div></div>`).join('')}
+          </div>`;
+        })()}
       </section>
 
       <!-- 模块 5：Monthly Return Analysis -->
@@ -3008,8 +3018,12 @@
     const rollDataWithBench = benchRoll ? rollData.concat([benchRoll]) : rollData;
     safeRender('RollRet', () => C.renderRollingLineChart(document.getElementById('chartRollRet'), rollDataWithBench, PALETTE, { kind: 'return', windowMonths: activeRoll.months }));
     safeRender('RollVol', () => C.renderRollingLineChart(document.getElementById('chartRollVol'), rollDataWithBench, PALETTE, { kind: 'vol', windowMonths: activeRoll.months }));
+    safeRender('RollActiveRet', () => C.renderRollingLineChart(document.getElementById('chartRollActiveRet'), rollData, PALETTE, { kind: 'activeReturn', windowMonths: activeRoll.months }));
+    safeRender('RollTe', () => C.renderRollingLineChart(document.getElementById('chartRollTe'), rollData, PALETTE, { kind: 'te', windowMonths: activeRoll.months }));
     safeRender('RollSharpe', () => C.renderRollingLineChart(document.getElementById('chartRollSharpe'), rollData, PALETTE, { kind: 'sharpe', windowMonths: activeRoll.months }));
+    safeRender('RollIr', () => C.renderRollingLineChart(document.getElementById('chartRollIr'), rollData, PALETTE, { kind: 'ir', windowMonths: activeRoll.months }));
     safeRender('RollBeta', () => C.renderRollingLineChart(document.getElementById('chartRollBeta'), rollData, PALETTE, { kind: 'beta', windowMonths: activeRoll.months }));
+    safeRender('RollAlpha', () => C.renderRollingLineChart(document.getElementById('chartRollAlpha'), rollData, PALETTE, { kind: 'alpha', windowMonths: activeRoll.months }));
 
     // 月度五视图（绝对收益 + 超额收益）
     safeRender('MonthlyViews', () => renderMonthlyViews(funds, mainWin, benchObj));
@@ -3808,11 +3822,31 @@
             })
           ]);
           downloadCsvRows(headers, rows, `Calendar_Year_Returns_${tag}.csv`);
-        } else if (['rollReturn', 'rollVol', 'rollSharpe', 'rollBeta'].includes(kind)) {
+        } else if (['rollReturn', 'rollVol', 'rollSharpe', 'rollActiveRet', 'rollTe', 'rollIr', 'rollBeta', 'rollAlpha', 'rollCorr'].includes(kind)) {
           const rd = ex.rollData || [];
           const wLbl = (ex.activeRoll && ex.activeRoll.key) || STATE.rollingWindow || '1Y';
-          const propMap = { rollReturn: 'retPoints', rollVol: 'volPoints', rollSharpe: 'sharpePoints', rollBeta: 'betaPoints' };
-          const nameMap = { rollReturn: 'Rolling_Return', rollVol: 'Rolling_Volatility', rollSharpe: 'Rolling_Sharpe', rollBeta: 'Rolling_Beta' };
+          const propMap = {
+            rollReturn: 'retPoints',
+            rollVol: 'volPoints',
+            rollSharpe: 'sharpePoints',
+            rollActiveRet: 'activeRetPoints',
+            rollTe: 'tePoints',
+            rollIr: 'irPoints',
+            rollBeta: 'betaPoints',
+            rollAlpha: 'alphaPoints',
+            rollCorr: 'corrPoints'
+          };
+          const nameMap = {
+            rollReturn: 'Rolling_Return',
+            rollVol: 'Rolling_Volatility',
+            rollSharpe: 'Rolling_Sharpe',
+            rollActiveRet: 'Rolling_Active_Return',
+            rollTe: 'Rolling_Tracking_Error',
+            rollIr: 'Rolling_Information_Ratio',
+            rollBeta: 'Rolling_Beta',
+            rollAlpha: 'Rolling_Alpha',
+            rollCorr: 'Rolling_Correlation'
+          };
           const prop = propMap[kind];
           const dateSet = new Set();
           const seriesMaps = rd.map(s => {
@@ -3998,6 +4032,7 @@
         renderAll();
       });
     });
+
 
     // 月度分析基金选择器
     const selMonth = document.getElementById('selMonthlyFund');

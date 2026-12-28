@@ -634,11 +634,18 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; color: var(--text); }
 .grid-main-top { display: grid; grid-template-columns: 1.58fr 1fr; gap: 14px; align-items: stretch; }
 .grid-main-top > .card { display: flex; flex-direction: column; }
 .grid-main-top #chartScatter { flex: 1; display: flex; align-items: center; }
-.rolling-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: stretch; }
-.rolling-grid .subcard { display: flex; flex-direction: column; }
+.rolling-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
+.rolling-grid.rolling-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.rolling-grid .subcard { display: flex; flex-direction: column; min-width: 0; }
 .rolling-grid .subcard > .subcard-head { flex: 0 0 auto; position: relative; justify-content: center; padding: 0 92px; min-height: 24px; }
 .rolling-grid .subcard > .subcard-head h3 { text-align: center; }
 .rolling-grid .subcard > .subcard-head > .dl-group { position: absolute; right: 0; top: 50%; transform: translateY(-50%); margin-left: 0; }
+.rolling-grid.rolling-grid-3 .subcard > .subcard-head { position: static; justify-content: space-between; align-items: flex-start; padding: 0; gap: 6px; min-height: 28px; }
+.rolling-grid.rolling-grid-3 .subcard > .subcard-head h3 { text-align: left; font-size: 12.2px; line-height: 1.25; }
+.rolling-grid.rolling-grid-3 .subcard > .subcard-head > .dl-group { position: static; transform: none; flex-shrink: 0; }
+@media (max-width: 1120px) {
+  .rolling-grid.rolling-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .rolling-grid .subcard > :not(.subcard-head) { display: flex; flex-direction: column; flex: 1; }
 .rolling-grid .chart-wrap { flex: 1; display: flex; align-items: center; }
 .rolling-grid .chart-footnote { margin-top: auto; padding-top: 6px; }
@@ -1141,7 +1148,8 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; color: var(--text); }
   #app { padding: 10px 10px 28px; }
   .desktop-only { display: none !important; }
   .grid-main-top { grid-template-columns: 1fr; }
-  .rolling-grid { grid-template-columns: 1fr; }
+  .rolling-grid, .rolling-grid.rolling-grid-3 { grid-template-columns: 1fr; }
+  .rolling-layout-bar { display: none; }
   .monthly-hm-2col, .monthly-2col { grid-template-columns: 1fr; }
   .monthly-hm-2col #monthlyHeatmapWrap,
   .monthly-hm-2col #monthlyExcessHeatmapWrap { max-height: none; overflow-x: auto !important; -webkit-overflow-scrolling: touch; }
@@ -1266,7 +1274,12 @@ input, select, textarea, button { -webkit-text-size-adjust: 100%; text-size-adju
   #chartRollRet .chart-wrap,
   #chartRollVol .chart-wrap,
   #chartRollSharpe .chart-wrap,
+  #chartRollActiveRet .chart-wrap,
+  #chartRollTe .chart-wrap,
+  #chartRollIr .chart-wrap,
   #chartRollBeta .chart-wrap,
+  #chartRollAlpha .chart-wrap,
+  #chartRollCorr .chart-wrap,
   #chartMonthlyHist .chart-wrap,
   #chartMonthlyExcessHist .chart-wrap {
     overflow-x: auto; -webkit-overflow-scrolling: touch;
@@ -1279,7 +1292,12 @@ input, select, textarea, button { -webkit-text-size-adjust: 100%; text-size-adju
   #chartRollRet .svg-chart,
   #chartRollVol .svg-chart,
   #chartRollSharpe .svg-chart,
-  #chartRollBeta .svg-chart { min-width: 480px; height: auto; }
+  #chartRollActiveRet .svg-chart,
+  #chartRollTe .svg-chart,
+  #chartRollIr .svg-chart,
+  #chartRollBeta .svg-chart,
+  #chartRollAlpha .svg-chart,
+  #chartRollCorr .svg-chart { min-width: 480px; height: auto; }
   #chartMonthlyHist .svg-chart,
   #chartMonthlyExcessHist .svg-chart { min-width: 460px; height: auto; }
 

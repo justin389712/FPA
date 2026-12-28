@@ -687,15 +687,44 @@
     const isRet = kind === 'return';
     const isVol = kind === 'vol';
     const isSharpe = kind === 'sharpe';
+    const isActiveRet = kind === 'activeReturn';
+    const isTe = kind === 'te';
+    const isIr = kind === 'ir';
     const isBeta = kind === 'beta';
-    const getPts = (s) => isRet ? s.retPoints : (isVol ? s.volPoints : (isSharpe ? (s.sharpePoints || []) : (s.betaPoints || [])));
+    const isAlpha = kind === 'alpha';
+    const isCorr = kind === 'corr';
+    const isPctAxis = isRet || isVol || isActiveRet || isTe || isAlpha;
+    const isSignedPct = isRet || isActiveRet || isAlpha;
+    const isBenchMetric = isActiveRet || isTe || isIr || isBeta || isAlpha || isCorr;
+    const propLookup = {
+      return: 'retPoints',
+      vol: 'volPoints',
+      sharpe: 'sharpePoints',
+      activeReturn: 'activeRetPoints',
+      te: 'tePoints',
+      ir: 'irPoints',
+      beta: 'betaPoints',
+      alpha: 'alphaPoints',
+      corr: 'corrPoints'
+    };
+    const getPts = (s) => (s && s[propLookup[kind] || 'retPoints']) || [];
     const allPts = [];
     for (const s of rollingSeries) {
       for (const p of getPts(s)) allPts.push(p);
     }
     if (allPts.length < 2) {
-      const labelMap = { return: 'annualized return', vol: 'annualized volatility', sharpe: 'Sharpe ratio', beta: 'beta vs. benchmark' };
-      const extraHint = isBeta ? ' (requires an active same-currency benchmark)' : '';
+      const labelMap = {
+        return: 'annualized return',
+        vol: 'annualized volatility',
+        sharpe: 'Sharpe ratio',
+        activeReturn: 'annualized active return',
+        te: 'annualized tracking error',
+        ir: 'annualized information ratio',
+        beta: 'beta vs. benchmark',
+        alpha: 'annualized alpha',
+        corr: 'correlation vs. benchmark'
+      };
+      const extraHint = isBenchMetric ? ' (requires an active same-currency benchmark)' : '';
       container.innerHTML = `<div class="chart-empty">Insufficient complete calendar months (${opts.windowMonths}M required) within the selected window to compute rolling ${labelMap[kind] || kind}${extraHint}.</div>`;
       return;
     }
@@ -704,11 +733,18 @@
     const dateIndex = new Map(allDates.map((d, i) => [d, i]));
     let minV = Math.min(...allPts.map(p => p.value));
     let maxV = Math.max(...allPts.map(p => p.value));
-    if (isRet || isSharpe) { minV = Math.min(minV, 0); maxV = Math.max(maxV, 0); }
-    else if (isBeta) {
+    if (isRet || isSharpe || isActiveRet || isIr || isAlpha) {
+      minV = Math.min(minV, 0);
+      maxV = Math.max(maxV, 0);
+    } else if (isCorr) {
+      minV = Math.max(-1, Math.min(minV, 0));
+      maxV = Math.min(1, Math.max(maxV, 0));
+      if (Math.abs(maxV - minV) < 1e-6) { minV = Math.max(-1, minV - 0.1); maxV = Math.min(1, maxV + 0.1); }
+    } else if (isBeta) {
       if (Math.abs(maxV - minV) < 1e-6) { minV -= 0.1; maxV += 0.1; }
+    } else {
+      minV = Math.max(0, minV * 0.9);
     }
-    else { minV = Math.max(0, minV * 0.9); }
 
     const nSeries = rollingSeries.length;
     const rollCols = nSeries <= 1 ? 1 : ((nSeries === 2 || nSeries === 4) ? 2 : 3);
@@ -768,9 +804,9 @@
     let svg = `${badgesHtml}<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" class="svg-chart">`;
     for (const t of ticks) {
       const y = yMap(t);
-      const isRef = ((isRet || isSharpe) && Math.abs(t) < 1e-9) || (isBeta && Math.abs(t - 1) < 1e-9);
+      const isRef = ((isRet || isSharpe || isActiveRet || isIr || isAlpha || isCorr) && Math.abs(t) < 1e-9) || (isBeta && Math.abs(t - 1) < 1e-9);
       svg += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${W - pad.right}" y2="${y.toFixed(1)}" stroke="${isRef ? 'var(--axis-strong)' : 'var(--grid-line)'}" stroke-dasharray="${isRef ? '4,3' : ''}"/>`;
-      const yLbl = (isRet || isVol) ? fmtPctNoSign(t, pctDecimals) : Number(t).toFixed(2);
+      const yLbl = isPctAxis ? fmtPctNoSign(t, pctDecimals) : Number(t).toFixed(2);
       svg += `<text x="${pad.left - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" class="axis-text rolling-axis" font-size="10.5">${yLbl}</text>`;
     }
 
@@ -856,9 +892,9 @@
 
     const fmtHoverVal = (v) => {
       if (v === null || v === undefined || !Number.isFinite(v)) return '—';
-      if (isRet) return fmtPct(v, 2);
-      if (isVol) return fmtPctNoSign(v, 2);
-      if (isBeta) return Number(v).toFixed(3);
+      if (isSignedPct) return fmtPct(v, 2);
+      if (isVol || isTe) return fmtPctNoSign(v, 2);
+      if (isBeta || isCorr) return Number(v).toFixed(3);
       return Number(v).toFixed(2);
     };
 

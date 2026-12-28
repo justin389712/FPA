@@ -207,11 +207,18 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; color: var(--text); }
 .grid-main-top { display: grid; grid-template-columns: 1.58fr 1fr; gap: 14px; align-items: stretch; }
 .grid-main-top > .card { display: flex; flex-direction: column; }
 .grid-main-top #chartScatter { flex: 1; display: flex; align-items: center; }
-.rolling-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: stretch; }
-.rolling-grid .subcard { display: flex; flex-direction: column; }
+.rolling-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
+.rolling-grid.rolling-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.rolling-grid .subcard { display: flex; flex-direction: column; min-width: 0; }
 .rolling-grid .subcard > .subcard-head { flex: 0 0 auto; position: relative; justify-content: center; padding: 0 92px; min-height: 24px; }
 .rolling-grid .subcard > .subcard-head h3 { text-align: center; }
 .rolling-grid .subcard > .subcard-head > .dl-group { position: absolute; right: 0; top: 50%; transform: translateY(-50%); margin-left: 0; }
+.rolling-grid.rolling-grid-3 .subcard > .subcard-head { position: static; justify-content: space-between; align-items: flex-start; padding: 0; gap: 6px; min-height: 28px; }
+.rolling-grid.rolling-grid-3 .subcard > .subcard-head h3 { text-align: left; font-size: 12.2px; line-height: 1.25; }
+.rolling-grid.rolling-grid-3 .subcard > .subcard-head > .dl-group { position: static; transform: none; flex-shrink: 0; }
+@media (max-width: 1120px) {
+  .rolling-grid.rolling-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .rolling-grid .subcard > :not(.subcard-head) { display: flex; flex-direction: column; flex: 1; }
 .rolling-grid .chart-wrap { flex: 1; display: flex; align-items: center; }
 .rolling-grid .chart-footnote { margin-top: auto; padding-top: 6px; }
@@ -714,7 +721,8 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; color: var(--text); }
   #app { padding: 10px 10px 28px; }
   .desktop-only { display: none !important; }
   .grid-main-top { grid-template-columns: 1fr; }
-  .rolling-grid { grid-template-columns: 1fr; }
+  .rolling-grid, .rolling-grid.rolling-grid-3 { grid-template-columns: 1fr; }
+  .rolling-layout-bar { display: none; }
   .monthly-hm-2col, .monthly-2col { grid-template-columns: 1fr; }
   .monthly-hm-2col #monthlyHeatmapWrap,
   .monthly-hm-2col #monthlyExcessHeatmapWrap { max-height: none; overflow-x: auto !important; -webkit-overflow-scrolling: touch; }
@@ -839,7 +847,12 @@ input, select, textarea, button { -webkit-text-size-adjust: 100%; text-size-adju
   #chartRollRet .chart-wrap,
   #chartRollVol .chart-wrap,
   #chartRollSharpe .chart-wrap,
+  #chartRollActiveRet .chart-wrap,
+  #chartRollTe .chart-wrap,
+  #chartRollIr .chart-wrap,
   #chartRollBeta .chart-wrap,
+  #chartRollAlpha .chart-wrap,
+  #chartRollCorr .chart-wrap,
   #chartMonthlyHist .chart-wrap,
   #chartMonthlyExcessHist .chart-wrap {
     overflow-x: auto; -webkit-overflow-scrolling: touch;
@@ -852,7 +865,12 @@ input, select, textarea, button { -webkit-text-size-adjust: 100%; text-size-adju
   #chartRollRet .svg-chart,
   #chartRollVol .svg-chart,
   #chartRollSharpe .svg-chart,
-  #chartRollBeta .svg-chart { min-width: 480px; height: auto; }
+  #chartRollActiveRet .svg-chart,
+  #chartRollTe .svg-chart,
+  #chartRollIr .svg-chart,
+  #chartRollBeta .svg-chart,
+  #chartRollAlpha .svg-chart,
+  #chartRollCorr .svg-chart { min-width: 480px; height: auto; }
   #chartMonthlyHist .svg-chart,
   #chartMonthlyExcessHist .svg-chart { min-width: 460px; height: auto; }
 
@@ -2880,7 +2898,12 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
       const retPoints = [];
       const volPoints = [];
       const sharpePoints = [];
+      const activeRetPoints = [];
+      const tePoints = [];
+      const irPoints = [];
       const betaPoints = [];
+      const alphaPoints = [];
+      const corrPoints = [];
       let posCount = 0;
 
       // Pre-compute monthly RF map & monthly Benchmark map by YYYY-MM (aligned with Return & Risk Matrix monthly methodology)
@@ -2897,7 +2920,7 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
       const benchMonthlyMap = new Map();
       if (benchObj && benchObj.series && benchObj.currency === fund.currency && months.length >= windowMonths) {
         const bmRes = extractCompleteMonthsFromPrice(benchObj.series, months[0].startDate, months[months.length - 1].endDate);
-        if (bmRes && bmRes.map) bmRes.map.forEach((v, k) => benchMonthlyMap.set(k, v.ret));
+        if (bmRes && bmRes.map) bmRes.map.forEach((v, k) => benchMonthlyMap.set(k, v));
       }
 
       if (months.length >= windowMonths) {
@@ -2942,25 +2965,69 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
             }
           }
 
-          // 3) Rolling Beta vs active Benchmark (Monthly: Cov(r_f,m, r_b,m) / Var(r_b,m))
+          // 3) Benchmark-relative rolling metrics (Active Return, Tracking Error, Information Ratio, Beta, Alpha, Correlation)
           if (benchMonthlyMap.size > 0) {
-            const pf = [], pb = [];
+            const pf = [], pb = [], pDiff = [], bmSlice = [];
+            const exF = [], exB = [];
             for (const m of slice) {
               if (benchMonthlyMap.has(m.ym)) {
+                const bm = benchMonthlyMap.get(m.ym);
+                bmSlice.push(bm);
                 pf.push(m.ret);
-                pb.push(benchMonthlyMap.get(m.ym));
+                pb.push(bm.ret);
+                pDiff.push(m.ret - bm.ret);
+                if (rfMonthlyMap.has(m.ym)) {
+                  const rfv = rfMonthlyMap.get(m.ym);
+                  exF.push(m.ret - rfv);
+                  exB.push(bm.ret - rfv);
+                }
+              }
+            }
+            // Rolling Annualized Active Return (CAGR_fund - CAGR_bench over identical rolling window)
+            if (bmSlice.length === slice.length) {
+              const bStartVal = bmSlice[0].startVal;
+              const bEndVal = bmSlice[bmSlice.length - 1].endVal;
+              const bCalDays = diffCalendarDays(bmSlice[0].startDate, bmSlice[bmSlice.length - 1].endDate);
+              if (bStartVal > 0 && bEndVal > 0 && bCalDays > 0) {
+                const bAnnRet = Math.pow(bEndVal / bStartVal, CALENDAR_DAYS_PER_YEAR / bCalDays) - 1;
+                activeRetPoints.push({ date: winEndDt, ym: ymEnd, value: annRet - bAnnRet });
               }
             }
             if (pf.length >= minMonthlyPts) {
+              // Rolling Annualized Tracking Error & Information Ratio
+              const teSd = sampleStd(pDiff);
+              if (teSd !== null) {
+                tePoints.push({ date: winEndDt, ym: ymEnd, value: teSd * SQRT_12 });
+                if (teSd > EPS) {
+                  irPoints.push({ date: winEndDt, ym: ymEnd, value: (mean(pDiff) / teSd) * SQRT_12 });
+                }
+              }
+              // Rolling Beta, Correlation, and Annualized Jensen's Alpha
               const mf = mean(pf), mb = mean(pb);
-              let cov = 0, vb = 0;
+              let cov = 0, vb = 0, vf = 0;
               for (let k = 0; k < pf.length; k++) {
                 const df = pf[k] - mf, db = pb[k] - mb;
                 cov += df * db;
                 vb += db * db;
+                vf += df * df;
               }
+              let betaVal = null;
               if (vb > EPS) {
-                betaPoints.push({ date: winEndDt, ym: ymEnd, value: cov / vb });
+                betaVal = cov / vb;
+                betaPoints.push({ date: winEndDt, ym: ymEnd, value: betaVal });
+              }
+              if (vf > EPS && vb > EPS) {
+                const rawCorr = cov / Math.sqrt(vf * vb);
+                corrPoints.push({ date: winEndDt, ym: ymEnd, value: Math.max(-1, Math.min(1, rawCorr)) });
+              }
+              if (betaVal !== null) {
+                if (exF.length >= minMonthlyPts) {
+                  const alphaAnn = 12 * (mean(exF) - betaVal * mean(exB));
+                  alphaPoints.push({ date: winEndDt, ym: ymEnd, value: alphaAnn });
+                } else {
+                  const alphaAnn = 12 * (mf - betaVal * mb);
+                  alphaPoints.push({ date: winEndDt, ym: ymEnd, value: alphaAnn });
+                }
               }
             }
           }
@@ -2972,7 +3039,12 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
         retPoints,
         volPoints,
         sharpePoints,
+        activeRetPoints,
+        tePoints,
+        irPoints,
         betaPoints,
+        alphaPoints,
+        corrPoints,
         posWindows: posCount,
         totalWindows: retPoints.length,
         posRatio: retPoints.length > 0 ? posCount / retPoints.length : null
@@ -5047,15 +5119,44 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
     const isRet = kind === 'return';
     const isVol = kind === 'vol';
     const isSharpe = kind === 'sharpe';
+    const isActiveRet = kind === 'activeReturn';
+    const isTe = kind === 'te';
+    const isIr = kind === 'ir';
     const isBeta = kind === 'beta';
-    const getPts = (s) => isRet ? s.retPoints : (isVol ? s.volPoints : (isSharpe ? (s.sharpePoints || []) : (s.betaPoints || [])));
+    const isAlpha = kind === 'alpha';
+    const isCorr = kind === 'corr';
+    const isPctAxis = isRet || isVol || isActiveRet || isTe || isAlpha;
+    const isSignedPct = isRet || isActiveRet || isAlpha;
+    const isBenchMetric = isActiveRet || isTe || isIr || isBeta || isAlpha || isCorr;
+    const propLookup = {
+      return: 'retPoints',
+      vol: 'volPoints',
+      sharpe: 'sharpePoints',
+      activeReturn: 'activeRetPoints',
+      te: 'tePoints',
+      ir: 'irPoints',
+      beta: 'betaPoints',
+      alpha: 'alphaPoints',
+      corr: 'corrPoints'
+    };
+    const getPts = (s) => (s && s[propLookup[kind] || 'retPoints']) || [];
     const allPts = [];
     for (const s of rollingSeries) {
       for (const p of getPts(s)) allPts.push(p);
     }
     if (allPts.length < 2) {
-      const labelMap = { return: 'annualized return', vol: 'annualized volatility', sharpe: 'Sharpe ratio', beta: 'beta vs. benchmark' };
-      const extraHint = isBeta ? ' (requires an active same-currency benchmark)' : '';
+      const labelMap = {
+        return: 'annualized return',
+        vol: 'annualized volatility',
+        sharpe: 'Sharpe ratio',
+        activeReturn: 'annualized active return',
+        te: 'annualized tracking error',
+        ir: 'annualized information ratio',
+        beta: 'beta vs. benchmark',
+        alpha: 'annualized alpha',
+        corr: 'correlation vs. benchmark'
+      };
+      const extraHint = isBenchMetric ? ' (requires an active same-currency benchmark)' : '';
       container.innerHTML = `<div class="chart-empty">Insufficient complete calendar months (${opts.windowMonths}M required) within the selected window to compute rolling ${labelMap[kind] || kind}${extraHint}.</div>`;
       return;
     }
@@ -5064,11 +5165,18 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
     const dateIndex = new Map(allDates.map((d, i) => [d, i]));
     let minV = Math.min(...allPts.map(p => p.value));
     let maxV = Math.max(...allPts.map(p => p.value));
-    if (isRet || isSharpe) { minV = Math.min(minV, 0); maxV = Math.max(maxV, 0); }
-    else if (isBeta) {
+    if (isRet || isSharpe || isActiveRet || isIr || isAlpha) {
+      minV = Math.min(minV, 0);
+      maxV = Math.max(maxV, 0);
+    } else if (isCorr) {
+      minV = Math.max(-1, Math.min(minV, 0));
+      maxV = Math.min(1, Math.max(maxV, 0));
+      if (Math.abs(maxV - minV) < 1e-6) { minV = Math.max(-1, minV - 0.1); maxV = Math.min(1, maxV + 0.1); }
+    } else if (isBeta) {
       if (Math.abs(maxV - minV) < 1e-6) { minV -= 0.1; maxV += 0.1; }
+    } else {
+      minV = Math.max(0, minV * 0.9);
     }
-    else { minV = Math.max(0, minV * 0.9); }
 
     const nSeries = rollingSeries.length;
     const rollCols = nSeries <= 1 ? 1 : ((nSeries === 2 || nSeries === 4) ? 2 : 3);
@@ -5128,9 +5236,9 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
     let svg = `${badgesHtml}<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" class="svg-chart">`;
     for (const t of ticks) {
       const y = yMap(t);
-      const isRef = ((isRet || isSharpe) && Math.abs(t) < 1e-9) || (isBeta && Math.abs(t - 1) < 1e-9);
+      const isRef = ((isRet || isSharpe || isActiveRet || isIr || isAlpha || isCorr) && Math.abs(t) < 1e-9) || (isBeta && Math.abs(t - 1) < 1e-9);
       svg += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${W - pad.right}" y2="${y.toFixed(1)}" stroke="${isRef ? 'var(--axis-strong)' : 'var(--grid-line)'}" stroke-dasharray="${isRef ? '4,3' : ''}"/>`;
-      const yLbl = (isRet || isVol) ? fmtPctNoSign(t, pctDecimals) : Number(t).toFixed(2);
+      const yLbl = isPctAxis ? fmtPctNoSign(t, pctDecimals) : Number(t).toFixed(2);
       svg += `<text x="${pad.left - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" class="axis-text rolling-axis" font-size="10.5">${yLbl}</text>`;
     }
 
@@ -5216,9 +5324,9 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
 
     const fmtHoverVal = (v) => {
       if (v === null || v === undefined || !Number.isFinite(v)) return '—';
-      if (isRet) return fmtPct(v, 2);
-      if (isVol) return fmtPctNoSign(v, 2);
-      if (isBeta) return Number(v).toFixed(3);
+      if (isSignedPct) return fmtPct(v, 2);
+      if (isVol || isTe) return fmtPctNoSign(v, 2);
+      if (isBeta || isCorr) return Number(v).toFixed(3);
       return Number(v).toFixed(2);
     };
 
@@ -8416,7 +8524,7 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
         <div id="chartAnnual"></div>
       </section>
 
-      <!-- 模块 4：Rolling Analysis（1Y / 3Y / 5Y 标签切换，严格落在主图选区内） -->
+      <!-- 模块 4：Rolling Analysis（1Y / 3Y / 5Y 标签切换，2列×4行共8图，严格落在主图选区内） -->
       <section class="card">
         <div class="card-head">
           <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
@@ -8425,14 +8533,24 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
               ${ROLLING_OPTIONS.map(r => `<button type="button" class="p-btn ${(STATE.rollingWindow || '1Y') === r.key ? 'active' : ''}" data-rolling-window="${r.key}">${r.label}</button>`).join('')}
             </div>
           </div>
-
         </div>
-        <div class="rolling-grid">
-          <div class="subcard"><div class="subcard-head"><h3>${esc(STATE.rollingWindow || '1Y')} Rolling Annualized Return</h3><div class="dl-group"><button type="button" class="btn-dl" data-dl-png="chartRollRet" data-dl-title="${esc(STATE.rollingWindow || '1Y')} Rolling Annualized Return">COPY</button><button type="button" class="btn-dl" data-dl-csv="rollReturn">CSV</button></div></div><div id="chartRollRet"></div></div>
-          <div class="subcard"><div class="subcard-head"><h3>${esc(STATE.rollingWindow || '1Y')} Rolling Annualized Volatility</h3><div class="dl-group"><button type="button" class="btn-dl" data-dl-png="chartRollVol" data-dl-title="${esc(STATE.rollingWindow || '1Y')} Rolling Annualized Volatility">COPY</button><button type="button" class="btn-dl" data-dl-csv="rollVol">CSV</button></div></div><div id="chartRollVol"></div></div>
-          <div class="subcard"><div class="subcard-head"><h3>${esc(STATE.rollingWindow || '1Y')} Rolling Sharpe Ratio</h3><div class="dl-group"><button type="button" class="btn-dl" data-dl-png="chartRollSharpe" data-dl-title="${esc(STATE.rollingWindow || '1Y')} Rolling Sharpe Ratio">COPY</button><button type="button" class="btn-dl" data-dl-csv="rollSharpe">CSV</button></div></div><div id="chartRollSharpe"></div></div>
-          <div class="subcard"><div class="subcard-head"><h3>${esc(STATE.rollingWindow || '1Y')} Rolling Beta${benchObj ? ` vs ${esc(benchObj.ticker)}` : ''}</h3><div class="dl-group"><button type="button" class="btn-dl" data-dl-png="chartRollBeta" data-dl-title="${esc(STATE.rollingWindow || '1Y')} Rolling Beta">COPY</button><button type="button" class="btn-dl" data-dl-csv="rollBeta">CSV</button></div></div><div id="chartRollBeta"></div></div>
-        </div>
+        ${(() => {
+          const rw = esc(STATE.rollingWindow || '1Y');
+          const bmSuffix = benchObj ? ` vs ${esc(benchObj.ticker)}` : '';
+          const cards = [
+            { id: 'chartRollRet', title: `${rw} Rolling Annualized Return`, dlTitle: `${rw} Rolling Annualized Return`, csv: 'rollReturn' },
+            { id: 'chartRollVol', title: `${rw} Rolling Annualized Volatility`, dlTitle: `${rw} Rolling Annualized Volatility`, csv: 'rollVol' },
+            { id: 'chartRollActiveRet', title: `${rw} Rolling Annualized Active Return${bmSuffix}`, dlTitle: `${rw} Rolling Annualized Active Return`, csv: 'rollActiveRet' },
+            { id: 'chartRollTe', title: `${rw} Rolling Annualized Tracking Error${bmSuffix}`, dlTitle: `${rw} Rolling Annualized Tracking Error`, csv: 'rollTe' },
+            { id: 'chartRollSharpe', title: `${rw} Rolling Annualized Sharpe Ratio`, dlTitle: `${rw} Rolling Annualized Sharpe Ratio`, csv: 'rollSharpe' },
+            { id: 'chartRollIr', title: `${rw} Rolling Annualized Information Ratio${bmSuffix}`, dlTitle: `${rw} Rolling Annualized Information Ratio`, csv: 'rollIr' },
+            { id: 'chartRollBeta', title: `${rw} Rolling Beta${bmSuffix}`, dlTitle: `${rw} Rolling Beta`, csv: 'rollBeta' },
+            { id: 'chartRollAlpha', title: `${rw} Rolling Annualized Alpha${bmSuffix}`, dlTitle: `${rw} Rolling Annualized Alpha`, csv: 'rollAlpha' }
+          ];
+          return `<div class="rolling-grid">${cards.map(c => `
+            <div class="subcard"><div class="subcard-head"><h3>${c.title}</h3><div class="dl-group"><button type="button" class="btn-dl" data-dl-png="${c.id}" data-dl-title="${c.dlTitle}">COPY</button><button type="button" class="btn-dl" data-dl-csv="${c.csv}">CSV</button></div></div><div id="${c.id}"></div></div>`).join('')}
+          </div>`;
+        })()}
       </section>
 
       <!-- 模块 5：Monthly Return Analysis -->
@@ -8916,8 +9034,12 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
     const rollDataWithBench = benchRoll ? rollData.concat([benchRoll]) : rollData;
     safeRender('RollRet', () => C.renderRollingLineChart(document.getElementById('chartRollRet'), rollDataWithBench, PALETTE, { kind: 'return', windowMonths: activeRoll.months }));
     safeRender('RollVol', () => C.renderRollingLineChart(document.getElementById('chartRollVol'), rollDataWithBench, PALETTE, { kind: 'vol', windowMonths: activeRoll.months }));
+    safeRender('RollActiveRet', () => C.renderRollingLineChart(document.getElementById('chartRollActiveRet'), rollData, PALETTE, { kind: 'activeReturn', windowMonths: activeRoll.months }));
+    safeRender('RollTe', () => C.renderRollingLineChart(document.getElementById('chartRollTe'), rollData, PALETTE, { kind: 'te', windowMonths: activeRoll.months }));
     safeRender('RollSharpe', () => C.renderRollingLineChart(document.getElementById('chartRollSharpe'), rollData, PALETTE, { kind: 'sharpe', windowMonths: activeRoll.months }));
+    safeRender('RollIr', () => C.renderRollingLineChart(document.getElementById('chartRollIr'), rollData, PALETTE, { kind: 'ir', windowMonths: activeRoll.months }));
     safeRender('RollBeta', () => C.renderRollingLineChart(document.getElementById('chartRollBeta'), rollData, PALETTE, { kind: 'beta', windowMonths: activeRoll.months }));
+    safeRender('RollAlpha', () => C.renderRollingLineChart(document.getElementById('chartRollAlpha'), rollData, PALETTE, { kind: 'alpha', windowMonths: activeRoll.months }));
 
     // 月度五视图（绝对收益 + 超额收益）
     safeRender('MonthlyViews', () => renderMonthlyViews(funds, mainWin, benchObj));
@@ -9716,11 +9838,31 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
             })
           ]);
           downloadCsvRows(headers, rows, `Calendar_Year_Returns_${tag}.csv`);
-        } else if (['rollReturn', 'rollVol', 'rollSharpe', 'rollBeta'].includes(kind)) {
+        } else if (['rollReturn', 'rollVol', 'rollSharpe', 'rollActiveRet', 'rollTe', 'rollIr', 'rollBeta', 'rollAlpha', 'rollCorr'].includes(kind)) {
           const rd = ex.rollData || [];
           const wLbl = (ex.activeRoll && ex.activeRoll.key) || STATE.rollingWindow || '1Y';
-          const propMap = { rollReturn: 'retPoints', rollVol: 'volPoints', rollSharpe: 'sharpePoints', rollBeta: 'betaPoints' };
-          const nameMap = { rollReturn: 'Rolling_Return', rollVol: 'Rolling_Volatility', rollSharpe: 'Rolling_Sharpe', rollBeta: 'Rolling_Beta' };
+          const propMap = {
+            rollReturn: 'retPoints',
+            rollVol: 'volPoints',
+            rollSharpe: 'sharpePoints',
+            rollActiveRet: 'activeRetPoints',
+            rollTe: 'tePoints',
+            rollIr: 'irPoints',
+            rollBeta: 'betaPoints',
+            rollAlpha: 'alphaPoints',
+            rollCorr: 'corrPoints'
+          };
+          const nameMap = {
+            rollReturn: 'Rolling_Return',
+            rollVol: 'Rolling_Volatility',
+            rollSharpe: 'Rolling_Sharpe',
+            rollActiveRet: 'Rolling_Active_Return',
+            rollTe: 'Rolling_Tracking_Error',
+            rollIr: 'Rolling_Information_Ratio',
+            rollBeta: 'Rolling_Beta',
+            rollAlpha: 'Rolling_Alpha',
+            rollCorr: 'Rolling_Correlation'
+          };
           const prop = propMap[kind];
           const dateSet = new Set();
           const seriesMaps = rd.map(s => {
@@ -9906,6 +10048,7 @@ button, .btn, .p-btn, .tab-btn, .fund-chip { touch-action: manipulation; }
         renderAll();
       });
     });
+
 
     // 月度分析基金选择器
     const selMonth = document.getElementById('selMonthlyFund');

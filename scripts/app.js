@@ -515,12 +515,75 @@
     return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   }
 
-  function downloadCsvRows(headers, rows, filename) {
-    const lines = [headers.map(csvCell).join(',')];
-    for (const r of rows) {
-      lines.push(r.map(csvCell).join(','));
+  let ACTIVE_CSV_TRIGGER = null;
+
+  function tsvCell(val) {
+    const s = (val === null || val === undefined) ? '' : String(val).replace(/\t/g, ' ');
+    return /[\"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  }
+
+  function csvTextToTsv(csvText) {
+    const text = String(csvText || '').replace(/^\uFEFF/, '');
+    const rows = [];
+    let row = [];
+    let cell = '';
+    let inQuotes = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (inQuotes) {
+        if (ch === '"') {
+          if (text[i + 1] === '"') { cell += '"'; i++; }
+          else inQuotes = false;
+        } else {
+          cell += ch;
+        }
+      } else {
+        if (ch === '"') inQuotes = true;
+        else if (ch === ',') { row.push(cell); cell = ''; }
+        else if (ch === '\r') {
+          if (text[i + 1] === '\n') i++;
+          row.push(cell); rows.push(row); row = []; cell = '';
+        } else if (ch === '\n') {
+          row.push(cell); rows.push(row); row = []; cell = '';
+        } else {
+          cell += ch;
+        }
+      }
     }
-    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    if (cell.length > 0 || row.length > 0) {
+      row.push(cell);
+      rows.push(row);
+    }
+    return rows.map(r => r.map(tsvCell).join('\t')).join('\r\n');
+  }
+
+  async function copyTextToClipboard(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (_) {}
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-9999px';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand && document.execCommand('copy');
+      ta.remove();
+      return Boolean(ok);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function triggerCsvBlobDownload(csvContent, filename) {
+    const payload = csvContent.startsWith('\uFEFF') ? csvContent : ('\uFEFF' + csvContent);
+    const blob = new Blob([payload], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = filename;
@@ -528,6 +591,43 @@
     a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
     showToast(`Exported ${filename}`, 'success');
+  }
+
+  async function copyOrDownloadTableData(tsvText, csvContent, filename, triggerBtn, forceDownload) {
+    if (forceDownload) {
+      triggerCsvBlobDownload(csvContent, filename);
+      return;
+    }
+    const copied = await copyTextToClipboard(tsvText);
+    if (copied) {
+      if (triggerBtn) {
+        const origTxt = triggerBtn.dataset.origLabel || triggerBtn.textContent;
+        triggerBtn.dataset.origLabel = origTxt;
+        triggerBtn.textContent = 'COPIED ✓';
+        setTimeout(() => { triggerBtn.textContent = origTxt; }, 1600);
+      }
+      showToast('已复制表格数据到剪贴板，可直接 Ctrl+V 粘贴到 Excel（按住 Shift 点击可下载 .csv 文件）。', 'success');
+      return;
+    }
+    triggerCsvBlobDownload(csvContent, filename);
+  }
+
+  function downloadCsvRows(headers, rows, filename) {
+    const csvLines = [headers.map(csvCell).join(',')];
+    const tsvLines = [headers.map(tsvCell).join('\t')];
+    for (const r of rows) {
+      csvLines.push(r.map(csvCell).join(','));
+      tsvLines.push(r.map(tsvCell).join('\t'));
+    }
+    const trig = ACTIVE_CSV_TRIGGER;
+    ACTIVE_CSV_TRIGGER = null;
+    copyOrDownloadTableData(
+      tsvLines.join('\r\n'),
+      csvLines.join('\r\n'),
+      filename,
+      trig ? trig.btn : null,
+      Boolean(trig && trig.forceDownload)
+    );
   }
 
   function copySvgAsPng(containerId, titleText, fallbackFilename, triggerBtn) {
@@ -3689,18 +3789,18 @@
       renderAll();
     });
 
-    // 导出原始 CSV（包含全部已选基金，不四舍五入，缺失留空）
+    // 复制 Return & Risk Matrix 表格到剪贴板（可直接粘贴到 Excel；按住 Shift 点击下载原始 CSV）
     const btnCsv = document.getElementById('btnExportRiskCsv');
-    if (btnCsv) btnCsv.addEventListener('click', () => {
+    if (btnCsv) btnCsv.addEventListener('click', (ev) => {
       const csv = E.buildRiskMatrixCsv(funds, riskMatrixByFund);
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `Risk_Return_Matrix_${STATE.riskPeriod}_${riskCommonEnd || 'export'}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
-      showToast(`Exported raw CSV for ${funds.length} funds × ${E.ALL_RISK_ROWS.length} metrics.`, 'success');
+      const tsv = csvTextToTsv(csv);
+      copyOrDownloadTableData(
+        tsv,
+        csv,
+        `Risk_Return_Matrix_${STATE.riskPeriod}_${riskCommonEnd || 'export'}.csv`,
+        btnCsv,
+        Boolean(ev && ev.shiftKey)
+      );
     });
 
     // 通用图表 PNG 下载
@@ -3799,7 +3899,8 @@
 
     // 通用图表/表格底层数据 CSV 下载
     document.querySelectorAll('[data-dl-csv]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', (ev) => {
+        ACTIVE_CSV_TRIGGER = { btn, forceDownload: Boolean(ev && ev.shiftKey) };
         const kind = btn.getAttribute('data-dl-csv');
         const ex = TRANSIENT.exportData || {};
         const flist = ex.funds || funds;

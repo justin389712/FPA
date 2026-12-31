@@ -515,12 +515,75 @@
     return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   }
 
-  function downloadCsvRows(headers, rows, filename) {
-    const lines = [headers.map(csvCell).join(',')];
-    for (const r of rows) {
-      lines.push(r.map(csvCell).join(','));
+  let ACTIVE_CSV_TRIGGER = null;
+
+  function tsvCell(val) {
+    const s = (val === null || val === undefined) ? '' : String(val).replace(/\t/g, ' ');
+    return /[\"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  }
+
+  function csvTextToTsv(csvText) {
+    const text = String(csvText || '').replace(/^\uFEFF/, '');
+    const rows = [];
+    let row = [];
+    let cell = '';
+    let inQuotes = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (inQuotes) {
+        if (ch === '"') {
+          if (text[i + 1] === '"') { cell += '"'; i++; }
+          else inQuotes = false;
+        } else {
+          cell += ch;
+        }
+      } else {
+        if (ch === '"') inQuotes = true;
+        else if (ch === ',') { row.push(cell); cell = ''; }
+        else if (ch === '\r') {
+          if (text[i + 1] === '\n') i++;
+          row.push(cell); rows.push(row); row = []; cell = '';
+        } else if (ch === '\n') {
+          row.push(cell); rows.push(row); row = []; cell = '';
+        } else {
+          cell += ch;
+        }
+      }
     }
-    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    if (cell.length > 0 || row.length > 0) {
+      row.push(cell);
+      rows.push(row);
+    }
+    return rows.map(r => r.map(tsvCell).join('\t')).join('\r\n');
+  }
+
+  async function copyTextToClipboard(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (_) {}
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-9999px';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand && document.execCommand('copy');
+      ta.remove();
+      return Boolean(ok);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function triggerCsvBlobDownload(csvContent, filename) {
+    const payload = csvContent.startsWith('\uFEFF') ? csvContent : ('\uFEFF' + csvContent);
+    const blob = new Blob([payload], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = filename;
@@ -528,6 +591,43 @@
     a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
     showToast(`Exported ${filename}`, 'success');
+  }
+
+  async function copyOrDownloadTableData(tsvText, csvContent, filename, triggerBtn, forceDownload) {
+    if (forceDownload) {
+      triggerCsvBlobDownload(csvContent, filename);
+      return;
+    }
+    const copied = await copyTextToClipboard(tsvText);
+    if (copied) {
+      if (triggerBtn) {
+        const origTxt = triggerBtn.dataset.origLabel || triggerBtn.textContent;
+        triggerBtn.dataset.origLabel = origTxt;
+        triggerBtn.textContent = 'COPIED ✓';
+        setTimeout(() => { triggerBtn.textContent = origTxt; }, 1600);
+      }
+      showToast('已复制表格数据到剪贴板，可直接 Ctrl+V 粘贴到 Excel（按住 Shift 点击可下载 .csv 文件）。', 'success');
+      return;
+    }
+    triggerCsvBlobDownload(csvContent, filename);
+  }
+
+  function downloadCsvRows(headers, rows, filename) {
+    const csvLines = [headers.map(csvCell).join(',')];
+    const tsvLines = [headers.map(tsvCell).join('\t')];
+    for (const r of rows) {
+      csvLines.push(r.map(csvCell).join(','));
+      tsvLines.push(r.map(tsvCell).join('\t'));
+    }
+    const trig = ACTIVE_CSV_TRIGGER;
+    ACTIVE_CSV_TRIGGER = null;
+    copyOrDownloadTableData(
+      tsvLines.join('\r\n'),
+      csvLines.join('\r\n'),
+      filename,
+      trig ? trig.btn : null,
+      Boolean(trig && trig.forceDownload)
+    );
   }
 
   function copySvgAsPng(containerId, titleText, fallbackFilename, triggerBtn) {
@@ -803,7 +903,8 @@
         throw new Error(json.error || `HTTP ${resp.status}`);
       }
       const sym = String(json.symbol || q).toUpperCase();
-      const cleaned = E.validateAndCleanSeries(json.rows, 'price');
+      const isIrxCustom = String(json.symbol || raw || '').trim().toUpperCase() === '^IRX';
+      const cleaned = E.validateAndCleanSeries(isIrxCustom ? convertAnnualYieldRowsToTri(json.rows) : json.rows, 'price');
       if (cleaned.dates.length < 2) throw new Error('清洗后有效价格不足 2 条');
       const encoded = encodeRowsIntoPool(cleaned.dates.map((d, i) => [d, cleaned.values[i]]));
       const uid = `YF_${sym.replace(/[^A-Z0-9]/g, '_')}_${Date.now().toString(36).slice(-4)}`;
@@ -923,6 +1024,7 @@
     }
     persistLocalBenchmarks();
     renderAll();
+    refreshBuiltInTargetIfStale(STATE.funds[targetId], 'fund');
     showToast(`已${replaceId ? '替换并' : ''}登记基金 ${ticker}${STATE.officialCatalog[ticker] ? '（已自动关联独立官方资料底库）' : ''}。`, 'success');
   }
 
@@ -1054,7 +1156,9 @@
         source: sourceLabel,
         asOf: asOfDt,
         isImported: true,
-        sourceKind: isFt ? 'ft' : 'generic',
+        sourceKind: opts.sourceKind || (isFt ? 'ft' : 'generic'),
+        yahooTrSymbol: opts.yahooTrSymbol || undefined,
+        trChecked: opts.trChecked ? true : undefined,
         meta: {
           shareInceptionDate: ftMeta.shareInceptionDate || null,
           fundInceptionDate: null,
@@ -1193,6 +1297,133 @@
     }
   }
 
+  // 将 Bloomberg 风格或 FT Markets 交易所代码转换为 Yahoo Finance 对应代码（用于核验并升级分红型 ETF/基金为 Total Return）
+  function mapBbgOrFtTickerToYahoo(rawInputSym, ftJson) {
+    const cleanRaw = String(rawInputSym || '').trim().toUpperCase();
+    const yfSuffixRe = /^[A-Z0-9\-]{1,14}\.(L|DE|SW|PA|AS|MI|MC|HK|TO|AX|SI|KS|T|F|MU|BE|VI|CO|OL|ST|HE|BR|LS|IR|SA)$/;
+    if (yfSuffixRe.test(cleanRaw)) {
+      return { param: `symbol=${encodeURIComponent(cleanRaw)}`, symbol: cleanRaw };
+    }
+    const bbgMap = {
+      LN: '.L', GY: '.DE', GR: '.DE', SW: '.SW', SE: '.SW',
+      FP: '.PA', NA: '.AS', IM: '.MI', SM: '.MC', HK: '.HK',
+      CN: '.TO', AU: '.AX', SP: '.SI', JP: '.T', US: ''
+    };
+    const mBbg = cleanRaw.match(/^([A-Z0-9\-]{1,12})\s+([A-Z]{2})$/);
+    if (mBbg && Object.prototype.hasOwnProperty.call(bbgMap, mBbg[2])) {
+      const sym = `${mBbg[1]}${bbgMap[mBbg[2]]}`;
+      return { param: `symbol=${encodeURIComponent(sym)}`, symbol: sym };
+    }
+    const ftSym = String((ftJson && ftJson.symbol) || cleanRaw).trim().toUpperCase();
+    const ftExchMap = {
+      LSE: '.L', GER: '.DE', XETRA: '.DE', FRA: '.DE', SWX: '.SW', EBS: '.SW',
+      PAR: '.PA', EPA: '.PA', AEX: '.AS', AMS: '.AS', MIL: '.MI', BIT: '.MI',
+      HKG: '.HK', TOR: '.TO', ASX: '.AX',
+      NSQ: '', NYQ: '', PCQ: '', ASQ: '', BTS: '', ARCX: ''
+    };
+    if (ftSym.includes(':')) {
+      const parts = ftSym.split(':');
+      if (parts.length >= 2 && /^[A-Z0-9\-]{1,12}$/.test(parts[0]) && Object.prototype.hasOwnProperty.call(ftExchMap, parts[1])) {
+        const sym = `${parts[0]}${ftExchMap[parts[1]]}`;
+        return { param: `symbol=${encodeURIComponent(sym)}`, symbol: sym };
+      }
+    }
+    const isinFromMeta = ftJson && ftJson.meta && (ftJson.meta.isin || (ftJson.meta.fields && ftJson.meta.fields.isinCusip && ftJson.meta.fields.isinCusip.value));
+    const isinMatch = String(isinFromMeta || cleanRaw).toUpperCase().match(/\b([A-Z]{2}[A-Z0-9]{9}[0-9])\b/);
+    if (isinMatch) {
+      return { param: `query=${encodeURIComponent(isinMatch[1])}`, symbol: isinMatch[1] };
+    }
+    return null;
+  }
+
+  // FT Markets chartapi/series 默认返回未复权价格（Price Return）。
+  // 对于分红型 ETF/基金（如 SDHY.L），若 Yahoo Finance 同币种 adjclose 在重叠区间内回报显著高于 FT Close，则自动升级为分红再投资总回报（Total Return）同时保留 FT 元数据。
+  async function maybeUpgradeFtRowsToYahooTotalReturn(rawInputSym, ftJson, ftRows, ftCcy) {
+    const noUpgrade = { upgraded: false, rows: ftRows };
+    if (!canLiveFetch() || !Array.isArray(ftRows) || ftRows.length < 2) return noUpgrade;
+    const ftName = String((ftJson && ftJson.meta && ftJson.meta.name) || (ftJson && ftJson.longName) || '');
+    const ftAccInc = String(
+      (ftJson && ftJson.meta && ftJson.meta.accInc) ||
+      (ftJson && ftJson.meta && ftJson.meta.fields && ftJson.meta.fields.accInc && ftJson.meta.fields.accInc.value) ||
+      ''
+    );
+    // 明确为累积份额（Accumulating / Acc / Cap）时直接沿用 FT 净值，避免多余请求
+    if (/^\s*Acc\b/i.test(ftAccInc) || /\bAcc\b|Accumulat|Capitalisation|\bCap\b/i.test(ftName)) {
+      return noUpgrade;
+    }
+    const cand = mapBbgOrFtTickerToYahoo(rawInputSym, ftJson);
+    if (!cand) return noUpgrade;
+
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, 8000) : null;
+    try {
+      const resp = await fetch(
+        apiUrl(`/api/yahoo/chart?${cand.param}`),
+        ctrl ? { cache: 'no-store', signal: ctrl.signal } : { cache: 'no-store' }
+      );
+      if (!resp || !resp.ok) return noUpgrade;
+      const yfJson = await resp.json();
+      if (!yfJson || !yfJson.ok || !Array.isArray(yfJson.rows) || yfJson.rows.length < 2) return noUpgrade;
+
+      const normCcy = (c) => String(c || 'USD').trim().toUpperCase().replace(/^GBX$/, 'GBP_PENCE');
+      const ftCcyNorm = normCcy(ftCcy || (ftJson && ftJson.currency) || 'USD');
+      const yfCcyNorm = normCcy(yfJson.currency || 'USD');
+      if (ftCcyNorm !== yfCcyNorm) return noUpgrade;
+
+      const toCleanSorted = (arr) => arr
+        .filter(r => Array.isArray(r) && r.length >= 2 && r[0] && Number.isFinite(Number(r[1])) && Number(r[1]) > 0)
+        .map(r => [String(r[0]).slice(0, 10), Number(r[1])])
+        .sort((a, b) => a[0].localeCompare(b[0]));
+
+      const ftS = toCleanSorted(ftRows);
+      const yfS = toCleanSorted(yfJson.rows);
+      if (ftS.length < 2 || yfS.length < 2) return noUpgrade;
+
+      const ovStart = ftS[0][0] > yfS[0][0] ? ftS[0][0] : yfS[0][0];
+      const ovEnd = ftS[ftS.length - 1][0] < yfS[yfS.length - 1][0] ? ftS[ftS.length - 1][0] : yfS[yfS.length - 1][0];
+      const ovDays = (Date.parse(ovEnd + 'T00:00:00Z') - Date.parse(ovStart + 'T00:00:00Z')) / 86400000;
+      if (!Number.isFinite(ovDays) || ovDays < 30) return noUpgrade;
+
+      const findFirstGe = (arr, dt) => arr.find(r => r[0] >= dt);
+      const findLastLe = (arr, dt) => {
+        for (let i = arr.length - 1; i >= 0; i--) {
+          if (arr[i][0] <= dt) return arr[i];
+        }
+        return null;
+      };
+      const ftA = findFirstGe(ftS, ovStart);
+      const ftB = findLastLe(ftS, ovEnd);
+      const yfA = findFirstGe(yfS, ovStart);
+      const yfB = findLastLe(yfS, ovEnd);
+      if (!ftA || !ftB || !yfA || !yfB) return noUpgrade;
+      if (Math.abs(Date.parse(ftA[0]) - Date.parse(yfA[0])) > 12 * 86400000) return noUpgrade;
+      if (Math.abs(Date.parse(ftB[0]) - Date.parse(yfB[0])) > 12 * 86400000) return noUpgrade;
+
+      const ftRet = (ftB[1] / ftA[1]) - 1;
+      const yfRet = (yfB[1] / yfA[1]) - 1;
+      const diff = yfRet - ftRet;
+      const isExplicitDist = /\b(Dist|Dis|Inc|Income|Monthly|Quarterly|Semi-Annual)\b/i.test(ftName) || /^\s*Inc\b/i.test(ftAccInc);
+      const threshold = (ovDays >= 60) ? 0.012 : (isExplicitDist ? 0.004 : 0.02);
+
+      if (Number.isFinite(diff) && diff > threshold) {
+        const ySym = String(yfJson.symbol || cand.symbol || rawInputSym).toUpperCase();
+        return {
+          upgraded: true,
+          rows: yfJson.rows,
+          yahooSymbol: ySym,
+          ftRet,
+          yfRet,
+          returnBasis: `Total Return (Yahoo Adjusted Close: ${ySym}; Metadata: FT Markets)`
+        };
+      }
+      return noUpgrade;
+    } catch (_) {
+      return noUpgrade;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   // 本机服务拉取 FT Markets Data（按 ISIN 查询并导入，如 IE00B5BMR087 或 IE00B5BMR087:USD）
   async function handleLocalFtFetch(rawIsin, currencyOpt, quiet) {
     if (!canLiveFetch()) {
@@ -1216,12 +1447,16 @@
         throw new Error(json.error || `HTTP ${resp.status}`);
       }
       const ccy = (currencyOpt && currencyOpt !== 'AUTO') ? currencyOpt : (json.currency || 'USD');
+      const trUp = await maybeUpgradeFtRowsToYahooTotalReturn(sym, json, json.rows, ccy);
+      const finalRows = trUp.upgraded ? trUp.rows : json.rows;
+      const finalBasis = trUp.upgraded ? trUp.returnBasis : 'FT Markets Data (Close / NAV，未调整分红)';
+      const finalLabel = trUp.upgraded ? `FT Markets + Yahoo Total Return (${trUp.yahooSymbol})` : `FT Markets Data (${sym})`;
       commitImportedSeries(
-        { isKenFrenchRf: false, rows: json.rows, detectedTicker: sym, detectedCurrency: ccy, detectedBasis: 'FT Markets Data (Close / NAV，未调整分红)' },
-        { ticker: sym, role: 'fund', currency: ccy, currencyExplicit: Boolean(currencyOpt && currencyOpt !== 'AUTO'), sourceKind: 'ft', ftMeta: json.meta || {} },
-        `FT Markets Data (${sym})`
+        { isKenFrenchRf: false, rows: finalRows, detectedTicker: sym, detectedCurrency: ccy, detectedBasis: finalBasis },
+        { ticker: sym, role: 'fund', currency: ccy, currencyExplicit: Boolean(currencyOpt && currencyOpt !== 'AUTO'), sourceKind: 'ft', ftMeta: json.meta || {}, yahooTrSymbol: trUp.upgraded ? trUp.yahooSymbol : null, trChecked: true },
+        finalLabel
       );
-      return { ok: true, code: sym };
+      return { ok: true, code: sym, upgradedToTr: trUp.upgraded };
     } catch (err) {
       if (!quiet) showToast(`FT Markets Data 拉取失败（已保留现有数据）：${err.message}`, 'error');
       return { ok: false, code: sym, error: err.message };
@@ -1340,6 +1575,7 @@
   }
 
   const CLOUD_API_LS_KEY = 'FUND_ANALYSIS_CLOUD_API_URL_V1';
+  const DEFAULT_CLOUD_API_URL = 'https://fpa.justin389712.workers.dev';
   let RUNTIME_CLOUD_API_URL = '';
 
   function normalizeApiBase(raw) {
@@ -1376,7 +1612,7 @@
         if (saved) return normalizeApiBase(saved);
       }
     } catch (_) {}
-    return '';
+    return DEFAULT_CLOUD_API_URL;
   }
 
   function canLiveFetch() {
@@ -1390,13 +1626,99 @@
     return base ? (base + p) : p;
   }
 
+  function serializeEntryForStorage(entry) {
+    if (!entry || typeof entry !== 'object') return null;
+    const pool = (STATE && Array.isArray(STATE.datePool)) ? STATE.datePool : [];
+    const datesArr = [];
+    const valArr = [];
+    if (Array.isArray(entry.datesArr) && Array.isArray(entry.valArr) && entry.datesArr.length === entry.valArr.length) {
+      for (let i = 0; i < entry.datesArr.length; i++) {
+        if (entry.datesArr[i] && Number.isFinite(Number(entry.valArr[i]))) {
+          datesArr.push(entry.datesArr[i]);
+          valArr.push(entry.valArr[i]);
+        }
+      }
+    } else if (Array.isArray(entry.idxArr) && Array.isArray(entry.valArr) && entry.idxArr.length === entry.valArr.length) {
+      for (let i = 0; i < entry.idxArr.length; i++) {
+        const dt = pool[entry.idxArr[i]];
+        if (dt && Number.isFinite(Number(entry.valArr[i]))) {
+          datesArr.push(dt);
+          valArr.push(entry.valArr[i]);
+        }
+      }
+    } else if (Array.isArray(entry.rows)) {
+      for (const row of entry.rows) {
+        if (Array.isArray(row) && row[0] && Number.isFinite(Number(row[1]))) {
+          datesArr.push(row[0]);
+          valArr.push(row[1]);
+        }
+      }
+    }
+    if (datesArr.length < 2) return null;
+    const copy = { ...entry, datesArr, valArr };
+    delete copy.idxArr;
+    delete copy.rows;
+    return copy;
+  }
+
+  function hydrateStoredEntryIntoState(entry) {
+    if (!entry || typeof entry !== 'object' || !entry.id || !entry.ticker) return null;
+    const pool = (STATE && Array.isArray(STATE.datePool)) ? STATE.datePool : [];
+    let pairs = null;
+    if (Array.isArray(entry.datesArr) && Array.isArray(entry.valArr) && entry.datesArr.length === entry.valArr.length && entry.datesArr.length >= 2) {
+      pairs = [];
+      for (let i = 0; i < entry.datesArr.length; i++) {
+        const d = String(entry.datesArr[i] || '').trim();
+        const v = Number(entry.valArr[i]);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(v)) pairs.push([d, v]);
+      }
+    } else if (Array.isArray(entry.rows) && entry.rows.length >= 2) {
+      pairs = [];
+      for (const r of entry.rows) {
+        const d = Array.isArray(r) ? String(r[0] || '').trim() : '';
+        const v = Array.isArray(r) ? Number(r[1]) : NaN;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(v)) pairs.push([d, v]);
+      }
+    } else if (Array.isArray(entry.idxArr) && Array.isArray(entry.valArr) && entry.idxArr.length === entry.valArr.length && entry.idxArr.length >= 2) {
+      // Legacy v1 cache (idxArr without datesArr): strictly verify against current datePool to prevent shifted/corrupted dates
+      const decoded = [];
+      let prevDt = '';
+      for (let i = 0; i < entry.idxArr.length; i++) {
+        const idx = entry.idxArr[i];
+        if (!Number.isInteger(idx) || idx < 0 || idx >= pool.length) return null;
+        const dt = pool[idx];
+        if (!dt || !/^\d{4}-\d{2}-\d{2}$/.test(dt)) return null;
+        if (prevDt && dt <= prevDt) return null;
+        prevDt = dt;
+        const v = Number(entry.valArr[i]);
+        if (!Number.isFinite(v)) return null;
+        decoded.push([dt, v]);
+      }
+      if (entry.asOf && decoded[decoded.length - 1][0] !== entry.asOf) {
+        return null;
+      }
+      pairs = decoded;
+    }
+    if (!pairs || pairs.length < 2) return null;
+    const encoded = encodeRowsIntoPool(pairs);
+    const hydrated = {
+      ...entry,
+      idxArr: encoded.idxArr,
+      valArr: encoded.valArr
+    };
+    delete hydrated.datesArr;
+    delete hydrated.rows;
+    return hydrated;
+  }
+
   function persistLocalBenchmarks() {
     if (!STATE || !STATE.references) return;
     const savedRefs = {};
     for (const rid of Object.keys(STATE.references)) {
       const r = STATE.references[rid];
       if (r && (r.isImported || r.isLocalSaved)) {
-        savedRefs[rid] = r;
+        const ser = serializeEntryForStorage(r);
+        if (ser) savedRefs[rid] = ser;
       }
     }
     const savedFunds = {};
@@ -1404,11 +1726,13 @@
       for (const fid of Object.keys(STATE.funds)) {
         const f = STATE.funds[fid];
         if (f && f.isImported) {
-          savedFunds[fid] = f;
+          const ser = serializeEntryForStorage(f);
+          if (ser) savedFunds[fid] = ser;
         }
       }
     }
     const payload = {
+      version: 2,
       references: savedRefs,
       benchmarkId: STATE.benchmarkId || null,
       funds: savedFunds,
@@ -1430,14 +1754,21 @@
 
   function applySavedBenchmarkPayload(payload) {
     if (!payload || typeof payload !== 'object' || !STATE || !STATE.references) return;
+    let needsMigrate = (payload.version || 1) < 2;
+    let droppedCorrupt = 0;
     const refs = payload.references;
     if (refs && typeof refs === 'object') {
       for (const rid of Object.keys(refs)) {
         const r = refs[rid];
-        if (r && r.id && r.ticker && Array.isArray(r.idxArr) && Array.isArray(r.valArr)) {
-          if (!STATE.references[rid]) {
-            STATE.references[rid] = r;
+        if (!r || !r.id || !r.ticker) continue;
+        if (!STATE.references[rid]) {
+          const hydrated = hydrateStoredEntryIntoState(r);
+          if (hydrated) {
+            STATE.references[rid] = hydrated;
             SERIES_CACHE.delete(rid);
+          } else {
+            droppedCorrupt++;
+            needsMigrate = true;
           }
         }
       }
@@ -1446,10 +1777,15 @@
     if (savedFunds && typeof savedFunds === 'object' && STATE.funds) {
       for (const fid of Object.keys(savedFunds)) {
         const f = savedFunds[fid];
-        if (f && f.id && f.ticker && Array.isArray(f.idxArr) && Array.isArray(f.valArr)) {
-          if (!STATE.funds[fid]) {
-            STATE.funds[fid] = f;
+        if (!f || !f.id || !f.ticker) continue;
+        if (!STATE.funds[fid]) {
+          const hydrated = hydrateStoredEntryIntoState(f);
+          if (hydrated) {
+            STATE.funds[fid] = hydrated;
             SERIES_CACHE.delete(fid);
+          } else {
+            droppedCorrupt++;
+            needsMigrate = true;
           }
         }
       }
@@ -1462,6 +1798,14 @@
     }
     if (payload.benchmarkId && (payload.benchmarkId === 'NONE' || STATE.references[payload.benchmarkId] || STATE.funds[payload.benchmarkId])) {
       STATE.benchmarkId = payload.benchmarkId;
+    }
+    if (needsMigrate) {
+      persistLocalBenchmarks();
+      if (droppedCorrupt > 0) {
+        setTimeout(() => {
+          showToast(`检测到 ${droppedCorrupt} 条旧版缓存基金日期索引已过期并已自动清理，请重新导入对应基金以获取最新净值。`, 'warn');
+        }, 120);
+      }
     }
   }
 
@@ -1507,20 +1851,36 @@
       if (!resp.ok || !json.ok || !Array.isArray(json.rows) || json.rows.length < 2) {
         throw new Error(json.error || `HTTP ${resp.status}`);
       }
-      const cleaned = E.validateAndCleanSeries(json.rows, 'price');
+      const bmCcy = json.currency || (srcVal === 'eastmoney' ? 'CNY' : 'USD');
+      let finalRows = json.rows;
+      let trUp = { upgraded: false };
+      if (srcVal === 'ft') {
+        trUp = await maybeUpgradeFtRowsToYahooTotalReturn(raw, json, json.rows, bmCcy);
+        if (trUp.upgraded) finalRows = trUp.rows;
+      }
+      const cleaned = E.validateAndCleanSeries(finalRows, 'price');
       if (cleaned.dates.length < 2) throw new Error('清洗后有效数据不足 2 条');
       const encoded = encodeRowsIntoPool(cleaned.dates.map((d, i) => [d, cleaned.values[i]]));
       const dispTk = (json.displayTicker || json.symbol || raw).toUpperCase();
       const uid = `BM_${srcVal.toUpperCase()}_${dispTk.replace(/[^A-Z0-9]/g, '_')}`;
       const bmName = (json.meta && json.meta.name) || json.longName || dispTk;
-      const bmCcy = json.currency || (srcVal === 'eastmoney' ? 'CNY' : 'USD');
       STATE.references[uid] = {
         id: uid,
         ticker: dispTk,
         name: bmName,
         currency: bmCcy,
         seriesType: 'price',
-        source: srcVal === 'ft' ? 'FT Markets (Custom Benchmark)' : (srcVal === 'eastmoney' ? 'Eastmoney (Custom Benchmark)' : 'Yahoo Finance (Custom Benchmark)'),
+        rawSymbol: raw,
+        sourceKind: srcVal,
+        ftSymbol: srcVal === 'ft' ? (json.symbol || raw) : undefined,
+        yahooTrSymbol: trUp.upgraded ? trUp.yahooSymbol : undefined,
+        trChecked: srcVal === 'ft' ? true : undefined,
+        returnBasis: trUp.upgraded
+          ? trUp.returnBasis
+          : (srcVal === 'ft' ? 'FT Markets Data (Close / NAV)' : (srcVal === 'eastmoney' ? 'Eastmoney 复权单位净值 (Total Return)' : 'Yahoo Finance Adjusted Close (Total Return)')),
+        source: trUp.upgraded
+          ? `FT Markets + Yahoo Total Return (${trUp.yahooSymbol})`
+          : (srcVal === 'ft' ? 'FT Markets (Custom Benchmark)' : (srcVal === 'eastmoney' ? 'Eastmoney (Custom Benchmark)' : 'Yahoo Finance (Custom Benchmark)')),
         asOf: cleaned.dates[cleaned.dates.length - 1],
         isImported: true,
         idxArr: encoded.idxArr,
@@ -1530,7 +1890,8 @@
       STATE.benchmarkId = uid;
       persistLocalBenchmarks();
       renderAll();
-      showToast(`已导入并本地保存 ${dispTk} (${bmName}) 为 Benchmark（${cleaned.dates.length} 条，${cleaned.dates[0]}~${cleaned.dates[cleaned.dates.length - 1]}）。`, 'success');
+      const trNote = trUp.upgraded ? ' · 已自动升级为含分红再投资 Total Return' : '';
+      showToast(`已导入并本地保存 ${dispTk} (${bmName}) 为 Benchmark（${cleaned.dates.length} 条，${cleaned.dates[0]}~${cleaned.dates[cleaned.dates.length - 1]}${trNote}）。`, 'success');
     } catch (err) {
       showToast(`自定义 Benchmark 导入失败：${err.message}`, 'error');
     }
@@ -1575,6 +1936,26 @@
   }
 
   // ---------------- 可选本机 Yahoo 联网刷新（仅 127.0.0.1 服务模式） ----------------
+  function convertAnnualYieldRowsToTri(rows) {
+    if (!Array.isArray(rows) || rows.length < 2) return rows || [];
+    const sorted = rows
+      .filter(r => Array.isArray(r) && r.length >= 2 && r[0] && Number.isFinite(Number(r[1])))
+      .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    if (sorted.length < 2) return sorted;
+    const out = [[sorted[0][0], 100]];
+    const msPerDay = 86400000;
+    let prevTs = Date.parse(sorted[0][0] + 'T00:00:00Z');
+    for (let i = 1; i < sorted.length; i++) {
+      const curTs = Date.parse(sorted[i][0] + 'T00:00:00Z');
+      const dtDays = Math.max(0, (curTs - prevTs) / msPerDay);
+      const yPrev = Math.max(0, Number(sorted[i - 1][1])) / 100;
+      const curVal = out[out.length - 1][1] * Math.pow(1 + yPrev, dtDays / 365.25);
+      out.push([sorted[i][0], Math.round(curVal * 1e6) / 1e6]);
+      prevTs = curTs;
+    }
+    return out;
+  }
+
   async function handleLocalYahooRefresh() {
     if (!canLiveFetch()) {
       showToast('当前为离线 file:// 或预览模式；如需联网刷新 Yahoo 行情，请使用配套 Windows Yahoo 联网包中的本地服务启动。原有数据已保留。', 'warn');
@@ -1595,18 +1976,35 @@
     const errs = [];
     for (const t of targets) {
       try {
-        const url = apiUrl(`/api/yahoo/chart?symbol=${encodeURIComponent(t.obj.ticker)}`);
+        const ucitsFtSym = (t.kind === 'fund') ? resolveDefaultUcitsFtSymbol(t.obj) : null;
+        const url = ucitsFtSym
+          ? apiUrl(`/api/ft/chart?symbol=${encodeURIComponent(ucitsFtSym)}&years=25`)
+          : apiUrl(`/api/yahoo/chart?symbol=${encodeURIComponent(t.obj.ticker)}`);
         const resp = await fetch(url, { cache: 'no-store' });
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const json = await resp.json();
         if (!json.ok || !Array.isArray(json.rows) || json.rows.length < 2) {
           throw new Error(json.error || '返回行情为空');
         }
-        const encoded = encodeRowsIntoPool(json.rows);
+        const rawRows = (String(t.obj.ticker || '').toUpperCase() === '^IRX')
+          ? convertAnnualYieldRowsToTri(json.rows)
+          : json.rows;
+        const cleaned = E.validateAndCleanSeries(rawRows, t.obj.seriesType || 'price');
+        if (cleaned.dates.length < 2) throw new Error('清洗后有效数据不足');
+        const encoded = encodeRowsIntoPool(cleaned.dates.map((d, i) => [d, cleaned.values[i]]));
         t.obj.idxArr = encoded.idxArr;
         t.obj.valArr = encoded.valArr;
-        t.obj.asOf = json.end;
+        t.obj.asOf = cleaned.dates[cleaned.dates.length - 1];
         t.obj.currency = json.currency || t.obj.currency;
+        if (ucitsFtSym) {
+          t.obj.source = `FT Markets Data (${ucitsFtSym})`;
+          t.obj.returnBasis = 'FT Markets Data (Close / NAV)';
+          t.obj.sourceKind = 'ft';
+          t.obj.ftSymbol = ucitsFtSym;
+          if (json.meta && typeof json.meta === 'object') {
+            applyFtMetaToFundAndCatalog(t.obj, ucitsFtSym, json.meta, t.obj.asOf, t.obj.currency || 'USD');
+          }
+        }
         SERIES_CACHE.delete(t.obj.id);
         okCount++;
       } catch (e) {
@@ -1950,7 +2348,7 @@
 
     const formatRfLabel = (r) => {
       if (r.id === 'FF_RF_DAILY') return `Fama-French · Ken French Daily RF Series (${r.currency})`;
-      if (r.id === '^IRX') return `^IRX · US 13-Week Treasury Bill Yield (${r.currency})`;
+      if (r.id === '^IRX') return `^IRX · US 13-Week T-Bill Total Return (${r.currency})`;
       if (r.id === 'BIL') return 'BIL ETF';
       return `${r.ticker} · ${r.name} (${r.currency})`;
     };
@@ -1961,7 +2359,7 @@
     for (const rid of Object.keys(STATE.references)) {
       const r = STATE.references[rid];
       if (r.seriesType !== 'annual_rate') {
-        const label = (rid === 'BIL' || rid === 'FF_RF_DAILY')
+        const label = (rid === 'BIL' || rid === 'FF_RF_DAILY' || rid === '^IRX')
           ? formatRfLabel(r)
           : `${r.ticker} · ${r.name} (${r.currency})`;
         if (r.isImported) savedCustomBenchOpts.push({ id: r.id, label });
@@ -1992,8 +2390,16 @@
     const quickTickers = ['SPY', 'EFA', 'EEM', 'QQQ', 'AGG', 'GLD', 'BND', 'SPYM', 'QQQM', 'URTH', 'IEMG', 'VOO', 'VTI', 'VTSAX', 'IVV', 'XLE'];
     const quickImportedFunds = Object.values(STATE.funds || {}).filter(f => f && f.isImported);
 
-    // Stress Scenarios Performance (22 Historical Events, Exact Daily Windows)
-    const stressData = E.computeStressScenarios(funds, benchObj, E.STRESS_SCENARIOS);
+    // Stress Scenarios Performance (Historical Events >= earliest compared fund inception date)
+    const earliestFundInception = funds.reduce((minDt, f) => {
+      const d0 = f && f.series && f.series.dates && f.series.dates[0];
+      if (!d0) return minDt;
+      return (!minDt || d0 < minDt) ? d0 : minDt;
+    }, null);
+    const eligibleStressScenarios = earliestFundInception
+      ? E.STRESS_SCENARIOS.filter(sc => sc.start >= earliestFundInception)
+      : E.STRESS_SCENARIOS;
+    const stressData = E.computeStressScenarios(funds, benchObj, eligibleStressScenarios);
     const stressMetricKey = TRANSIENT.stressMetric === 'maxDrawdown' ? 'maxDrawdown' : 'cumReturn';
     const stressCat = TRANSIENT.stressCategory || 'ALL';
     const stressSort = TRANSIENT.stressSort || 'newest';
@@ -2389,7 +2795,7 @@
         <div id="chartAnnual"></div>
       </section>
 
-      <!-- 模块 4：Rolling Analysis（1Y / 3Y / 5Y 标签切换，严格落在主图选区内） -->
+      <!-- 模块 4：Rolling Analysis（1Y / 3Y / 5Y 标签切换，2列×4行共8图，严格落在主图选区内） -->
       <section class="card">
         <div class="card-head">
           <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
@@ -2398,14 +2804,24 @@
               ${ROLLING_OPTIONS.map(r => `<button type="button" class="p-btn ${(STATE.rollingWindow || '1Y') === r.key ? 'active' : ''}" data-rolling-window="${r.key}">${r.label}</button>`).join('')}
             </div>
           </div>
-
         </div>
-        <div class="rolling-grid">
-          <div class="subcard"><div class="subcard-head"><h3>${esc(STATE.rollingWindow || '1Y')} Rolling Annualized Return</h3><div class="dl-group"><button type="button" class="btn-dl" data-dl-png="chartRollRet" data-dl-title="${esc(STATE.rollingWindow || '1Y')} Rolling Annualized Return">COPY</button><button type="button" class="btn-dl" data-dl-csv="rollReturn">CSV</button></div></div><div id="chartRollRet"></div></div>
-          <div class="subcard"><div class="subcard-head"><h3>${esc(STATE.rollingWindow || '1Y')} Rolling Annualized Volatility</h3><div class="dl-group"><button type="button" class="btn-dl" data-dl-png="chartRollVol" data-dl-title="${esc(STATE.rollingWindow || '1Y')} Rolling Annualized Volatility">COPY</button><button type="button" class="btn-dl" data-dl-csv="rollVol">CSV</button></div></div><div id="chartRollVol"></div></div>
-          <div class="subcard"><div class="subcard-head"><h3>${esc(STATE.rollingWindow || '1Y')} Rolling Sharpe Ratio</h3><div class="dl-group"><button type="button" class="btn-dl" data-dl-png="chartRollSharpe" data-dl-title="${esc(STATE.rollingWindow || '1Y')} Rolling Sharpe Ratio">COPY</button><button type="button" class="btn-dl" data-dl-csv="rollSharpe">CSV</button></div></div><div id="chartRollSharpe"></div></div>
-          <div class="subcard"><div class="subcard-head"><h3>${esc(STATE.rollingWindow || '1Y')} Rolling Beta${benchObj ? ` vs ${esc(benchObj.ticker)}` : ''}</h3><div class="dl-group"><button type="button" class="btn-dl" data-dl-png="chartRollBeta" data-dl-title="${esc(STATE.rollingWindow || '1Y')} Rolling Beta">COPY</button><button type="button" class="btn-dl" data-dl-csv="rollBeta">CSV</button></div></div><div id="chartRollBeta"></div></div>
-        </div>
+        ${(() => {
+          const rw = esc(STATE.rollingWindow || '1Y');
+          const bmSuffix = benchObj ? ` vs ${esc(benchObj.ticker)}` : '';
+          const cards = [
+            { id: 'chartRollRet', title: `${rw} Rolling Annualized Return`, dlTitle: `${rw} Rolling Annualized Return`, csv: 'rollReturn' },
+            { id: 'chartRollVol', title: `${rw} Rolling Annualized Volatility`, dlTitle: `${rw} Rolling Annualized Volatility`, csv: 'rollVol' },
+            { id: 'chartRollActiveRet', title: `${rw} Rolling Annualized Active Return${bmSuffix}`, dlTitle: `${rw} Rolling Annualized Active Return`, csv: 'rollActiveRet' },
+            { id: 'chartRollTe', title: `${rw} Rolling Annualized Tracking Error${bmSuffix}`, dlTitle: `${rw} Rolling Annualized Tracking Error`, csv: 'rollTe' },
+            { id: 'chartRollSharpe', title: `${rw} Rolling Annualized Sharpe Ratio`, dlTitle: `${rw} Rolling Annualized Sharpe Ratio`, csv: 'rollSharpe' },
+            { id: 'chartRollIr', title: `${rw} Rolling Annualized Information Ratio${bmSuffix}`, dlTitle: `${rw} Rolling Annualized Information Ratio`, csv: 'rollIr' },
+            { id: 'chartRollBeta', title: `${rw} Rolling Beta${bmSuffix}`, dlTitle: `${rw} Rolling Beta`, csv: 'rollBeta' },
+            { id: 'chartRollAlpha', title: `${rw} Rolling Annualized Alpha${bmSuffix}`, dlTitle: `${rw} Rolling Annualized Alpha`, csv: 'rollAlpha' }
+          ];
+          return `<div class="rolling-grid">${cards.map(c => `
+            <div class="subcard"><div class="subcard-head"><h3>${c.title}</h3><div class="dl-group"><button type="button" class="btn-dl" data-dl-png="${c.id}" data-dl-title="${c.dlTitle}">COPY</button><button type="button" class="btn-dl" data-dl-csv="${c.csv}">CSV</button></div></div><div id="${c.id}"></div></div>`).join('')}
+          </div>`;
+        })()}
       </section>
 
       <!-- 模块 5：Monthly Return Analysis -->
@@ -2622,9 +3038,8 @@
             <div class="period-bar" id="riskPeriodBar">
               ${PERIOD_OPTIONS.map(p => `<button type="button" class="p-btn ${STATE.riskPeriod === p.key ? 'active' : ''}" data-risk-period="${p.key}">${p.label === '成立以来' ? 'Since Inception' : (p.label === '自定义' ? 'Custom' : p.label)}</button>`).join('')}
             </div>
-            <div class="risk-actions">
-              <button type="button" class="btn btn-secondary btn-sm desktop-only" id="btnToggleRiskLayout">${STATE.riskLayout === 'single' ? 'Compact View' : 'Wide View'}</button>
-              <button type="button" class="btn btn-primary btn-sm" id="btnExportRiskCsv">Export Raw CSV</button>
+            <div class="dl-group">
+              <button type="button" class="btn-dl" id="btnExportRiskCsv" title="Download Return &amp; Risk Matrix CSV">CSV</button>
             </div>
           </div>
         </div>
@@ -2707,7 +3122,7 @@
                 <h4>回报口径与严格边界</h4>
                 <ul>
                   <li><b>总回报口径</b>：默认 ETF 与共同基金采用 <code>Adjusted Close</code>（反映分红再投资总回报）；基准 <code>^SP500TR</code> 为标普 500 全收益指数，<code>^GSPC</code> 为价格指数（不含分红），不混称。</li>
-                  <li><b>无风险参考 (RF)</b>：固定有效年利率按 <code>(1+r)^(1/252)-1</code> 逐期复合；<code>^IRX</code> 为有效年利率序列（使用区间起点已知真实利率）；<code>BIL</code> 仅为短期美债 ETF 代理，不保证无风险。RF 不可用时不回退固定 RF。</li>
+                  <li><b>无风险参考 (RF)</b>：固定有效年利率按 <code>(1+r)^(1/252)-1</code> 逐期复合；<code>^IRX</code> 已按实际日历天数 <code>(1+y/100)^(Δd/365.25)</code> 复利转化为总回报指数 (Total Return Index)，可同时作为无风险利率 (RF) 与业绩基准 (Benchmark) 使用；<code>BIL</code> 仅为短期美债 ETF 代理，不保证无风险。RF 不可用时不回退固定 RF。</li>
                   <li><b>年化与近零保护</b>：CAGR 按 365.25 天/年；风险矩阵年化指标需同时满足跨度 ≥365 天、观察数 ≥200 且可靠日频；近零分母阈值 <code>1e-14</code>，不以无穷大或 0 冒充。</li>
                 </ul>
               </div>
@@ -2726,7 +3141,7 @@
                       <td>${esc(f.returnBasis)}</td>
                       <td>${s.dates[0] || '—'} ~ ${s.dates[s.dates.length - 1] || '—'}</td>
                       <td>${s.dates.length}</td>
-                      <td>${s.isReliableDaily ? '是' : '否'}</td>
+                      <td>${s.isReliableDaily ? '是 (Daily)' : (s.isReliableWeekly ? '否 (Weekly)' : (s.isReliableBiweekly ? '否 (Biweekly)' : (s.isReliableMonthly ? '否 (Monthly)' : '否 (Irregular)')))}</td>
                       <td>${s.issues.invalidDates} / ${s.issues.nonPositivePrices} / ${s.issues.duplicates}</td>
                     </tr>`;
                   }).join('')}
@@ -2889,8 +3304,12 @@
     const rollDataWithBench = benchRoll ? rollData.concat([benchRoll]) : rollData;
     safeRender('RollRet', () => C.renderRollingLineChart(document.getElementById('chartRollRet'), rollDataWithBench, PALETTE, { kind: 'return', windowMonths: activeRoll.months }));
     safeRender('RollVol', () => C.renderRollingLineChart(document.getElementById('chartRollVol'), rollDataWithBench, PALETTE, { kind: 'vol', windowMonths: activeRoll.months }));
+    safeRender('RollActiveRet', () => C.renderRollingLineChart(document.getElementById('chartRollActiveRet'), rollData, PALETTE, { kind: 'activeReturn', windowMonths: activeRoll.months }));
+    safeRender('RollTe', () => C.renderRollingLineChart(document.getElementById('chartRollTe'), rollData, PALETTE, { kind: 'te', windowMonths: activeRoll.months }));
     safeRender('RollSharpe', () => C.renderRollingLineChart(document.getElementById('chartRollSharpe'), rollData, PALETTE, { kind: 'sharpe', windowMonths: activeRoll.months }));
+    safeRender('RollIr', () => C.renderRollingLineChart(document.getElementById('chartRollIr'), rollData, PALETTE, { kind: 'ir', windowMonths: activeRoll.months }));
     safeRender('RollBeta', () => C.renderRollingLineChart(document.getElementById('chartRollBeta'), rollData, PALETTE, { kind: 'beta', windowMonths: activeRoll.months }));
+    safeRender('RollAlpha', () => C.renderRollingLineChart(document.getElementById('chartRollAlpha'), rollData, PALETTE, { kind: 'alpha', windowMonths: activeRoll.months }));
 
     // 月度五视图（绝对收益 + 超额收益）
     safeRender('MonthlyViews', () => renderMonthlyViews(funds, mainWin, benchObj));
@@ -2903,7 +3322,7 @@
     safeRender('StressBar', () => C.renderStressBarChart(document.getElementById('chartStress'), stressDisplayRows, stressFunds, PALETTE, stressMetricKey, benchObj));
 
     TRANSIENT.exportData = {
-      funds, commonAsOf, mainWin, cumSeries, scatterPts, fixedTable, annualData, rollData, activeRoll, benchObj, stressData, scorecard
+      funds, commonAsOf, mainWin, cumSeries, scatterPts, fixedTable, annualData, rollData, activeRoll, benchObj, stressData, scorecard, drawdownData: TRANSIENT.drawdownExport || null
     };
     // 自适应调节 Return & Risk Matrix 字体大小，确保一页完整显示无横向滚动条
     const riskScroll = document.querySelector('#riskMatrixSection .risk-table-scroll');
@@ -3210,8 +3629,9 @@
     if (benchObj && benchObj.seriesType !== 'annual_rate' && benchObj.series && benchObj.series.dates && benchObj.series.dates.length >= 2) {
       benchDd = E.computeDrawdownAnalysis(benchObj.series, ddStart, ddEnd);
     }
+    TRANSIENT.drawdownExport = { fund: dFund, period: ddPeriod, data: ddData, benchDd };
     if (TRANSIENT.exportData) {
-      TRANSIENT.exportData.drawdownData = { fund: dFund, period: ddPeriod, data: ddData, benchDd };
+      TRANSIENT.exportData.drawdownData = TRANSIENT.drawdownExport;
     }
 
     C.renderDrawdownChart(chartWrap, ddData, { ticker: getChartFundLabel(dFund, funds, 28), benchDd, benchTicker });
@@ -3360,6 +3780,8 @@
         }
         if (bSel) { STATE.benchmarkId = chosenBench; persistLocalBenchmarks(); }
         renderAll();
+        if (STATE.references[STATE.benchmarkId]) refreshBuiltInTargetIfStale(STATE.references[STATE.benchmarkId], 'ref');
+        if (STATE.references[STATE.rfSeriesId]) refreshBuiltInTargetIfStale(STATE.references[STATE.rfSeriesId], 'ref');
         showToast('无风险收益与业绩基准设置已应用。', 'success');
       });
 
@@ -3511,13 +3933,6 @@
       showToast(`风险矩阵自定义区间已应用：${s} 至 ${e}（不影响累计图与固定区间表）。`, 'success');
     });
 
-    // 风险表桌面排版切换（双行 vs 单行加宽）
-    const btnLayout = document.getElementById('btnToggleRiskLayout');
-    if (btnLayout) btnLayout.addEventListener('click', () => {
-      STATE.riskLayout = STATE.riskLayout === 'single' ? 'double' : 'single';
-      renderAll();
-    });
-
     // 窄屏风险表基金选择器
     const selNarrow = document.getElementById('selNarrowRiskFund');
     if (selNarrow) selNarrow.addEventListener('change', () => {
@@ -3525,18 +3940,18 @@
       renderAll();
     });
 
-    // 导出原始 CSV（包含全部已选基金，不四舍五入，缺失留空）
+    // 复制 Return & Risk Matrix 表格到剪贴板（可直接粘贴到 Excel；按住 Shift 点击下载原始 CSV）
     const btnCsv = document.getElementById('btnExportRiskCsv');
-    if (btnCsv) btnCsv.addEventListener('click', () => {
+    if (btnCsv) btnCsv.addEventListener('click', (ev) => {
       const csv = E.buildRiskMatrixCsv(funds, riskMatrixByFund);
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `Risk_Return_Matrix_${STATE.riskPeriod}_${riskCommonEnd || 'export'}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
-      showToast(`Exported raw CSV for ${funds.length} funds × ${E.ALL_RISK_ROWS.length} metrics.`, 'success');
+      const tsv = csvTextToTsv(csv);
+      copyOrDownloadTableData(
+        tsv,
+        csv,
+        `Risk_Return_Matrix_${STATE.riskPeriod}_${riskCommonEnd || 'export'}.csv`,
+        btnCsv,
+        Boolean(ev && ev.shiftKey)
+      );
     });
 
     // 通用图表 PNG 下载
@@ -3598,7 +4013,7 @@
     };
     document.querySelectorAll('[data-dl-csv]').forEach(btn => {
       const kind = btn.getAttribute('data-dl-csv');
-      if (['totalReturn', 'returnRisk', 'calendarYear', 'rollReturn', 'rollVol', 'rollSharpe', 'rollBeta', 'monthlyDist', 'monthlyExcessDist', 'drawdownSeries'].includes(kind)) {
+      if (['totalReturn', 'returnRisk', 'calendarYear', 'rollReturn', 'rollVol', 'rollActiveRet', 'rollTe', 'rollSharpe', 'rollIr', 'rollBeta', 'rollAlpha', 'rollCorr', 'monthlyDist', 'monthlyExcessDist', 'drawdownSeries'].includes(kind)) {
         return; // 这些属于纯图表，已在 [data-dl-png] 处添加了放大按钮
       }
       if (!btn.parentNode || btn.parentNode.querySelector(`[data-zoom-table="${kind}"]`)) return;
@@ -3635,7 +4050,8 @@
 
     // 通用图表/表格底层数据 CSV 下载
     document.querySelectorAll('[data-dl-csv]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', (ev) => {
+        ACTIVE_CSV_TRIGGER = { btn, forceDownload: Boolean(ev && ev.shiftKey) };
         const kind = btn.getAttribute('data-dl-csv');
         const ex = TRANSIENT.exportData || {};
         const flist = ex.funds || funds;
@@ -3671,29 +4087,58 @@
           const rows = pts.map(p => [p.ticker, p.cagr, p.vol, ex.mainWin ? ex.mainWin.startDate : '', ex.mainWin ? ex.mainWin.endDate : '']);
           downloadCsvRows(headers, rows, `Return_Risk_${STATE.mainPeriod}_${tag}.csv`);
         } else if (kind === 'periodReturn') {
+          const ftRows = (ex.fixedTable && Array.isArray(ex.fixedTable.rows)) ? ex.fixedTable.rows : (Array.isArray(ex.fixedTable) ? ex.fixedTable : []);
+          if (!ftRows.length) { showToast('No Period Return data available.', 'warn'); return; }
           const headers = ['Ticker', 'Fund Name', ...E.FIXED_PERIOD_COLS.map(c => c.annualized ? `${c.label} (Annualized)` : c.label)];
-          const rows = (ex.fixedTable || []).map(row => [
-            row.ticker, row.name,
-            ...E.FIXED_PERIOD_COLS.map(c => (row.cols[c.key] && row.cols[c.key].value !== null) ? row.cols[c.key].value : '')
-          ]);
+          const rows = ftRows.map(row => {
+            const cellMap = row.cells || row.cols || {};
+            return [
+              row.ticker || '', row.name || '',
+              ...E.FIXED_PERIOD_COLS.map(c => {
+                const cell = cellMap[c.key];
+                return (cell && cell.value !== null && cell.value !== undefined && Number.isFinite(cell.value)) ? cell.value : '';
+              })
+            ];
+          });
           downloadCsvRows(headers, rows, `Period_Return_${tag}.csv`);
         } else if (kind === 'calendarYear') {
           const ad = ex.annualData;
-          if (!ad || !ad.years || !ad.years.length) { showToast('No Calendar Year data available.', 'warn'); return; }
-          const headers = ['Year', 'Range', ...flist.map(f => f.ticker)];
-          const rows = ad.years.map(yr => [
-            yr.year, yr.rangeLabel || 'Full Year',
-            ...flist.map(f => {
-              const v = yr.values && yr.values[f.id];
-              return (v !== null && v !== undefined) ? v : '';
+          if (!ad || !ad.years || !ad.years.length || !ad.series || !ad.series.length) { showToast('No Calendar Year data available.', 'warn'); return; }
+          const headers = ['Year', 'Range', ...ad.series.map(s => s.ticker || s.label || s.id)];
+          const rows = ad.years.map((yr, yi) => [
+            yr.year,
+            yr.partialRange || yr.rangeLabel || 'Full Year',
+            ...ad.series.map(s => {
+              const v = s.values && s.values[yi];
+              return (v !== null && v !== undefined && Number.isFinite(v)) ? v : '';
             })
           ]);
           downloadCsvRows(headers, rows, `Calendar_Year_Returns_${tag}.csv`);
-        } else if (['rollReturn', 'rollVol', 'rollSharpe', 'rollBeta'].includes(kind)) {
+        } else if (['rollReturn', 'rollVol', 'rollSharpe', 'rollActiveRet', 'rollTe', 'rollIr', 'rollBeta', 'rollAlpha', 'rollCorr'].includes(kind)) {
           const rd = ex.rollData || [];
           const wLbl = (ex.activeRoll && ex.activeRoll.key) || STATE.rollingWindow || '1Y';
-          const propMap = { rollReturn: 'retPoints', rollVol: 'volPoints', rollSharpe: 'sharpePoints', rollBeta: 'betaPoints' };
-          const nameMap = { rollReturn: 'Rolling_Return', rollVol: 'Rolling_Volatility', rollSharpe: 'Rolling_Sharpe', rollBeta: 'Rolling_Beta' };
+          const propMap = {
+            rollReturn: 'retPoints',
+            rollVol: 'volPoints',
+            rollSharpe: 'sharpePoints',
+            rollActiveRet: 'activeRetPoints',
+            rollTe: 'tePoints',
+            rollIr: 'irPoints',
+            rollBeta: 'betaPoints',
+            rollAlpha: 'alphaPoints',
+            rollCorr: 'corrPoints'
+          };
+          const nameMap = {
+            rollReturn: 'Rolling_Return',
+            rollVol: 'Rolling_Volatility',
+            rollSharpe: 'Rolling_Sharpe',
+            rollActiveRet: 'Rolling_Active_Return',
+            rollTe: 'Rolling_Tracking_Error',
+            rollIr: 'Rolling_Information_Ratio',
+            rollBeta: 'Rolling_Beta',
+            rollAlpha: 'Rolling_Alpha',
+            rollCorr: 'Rolling_Correlation'
+          };
           const prop = propMap[kind];
           const dateSet = new Set();
           const seriesMaps = rd.map(s => {
@@ -3739,7 +4184,7 @@
           ]);
           downloadCsvRows(headers, rows, `Fund_Scorecard_${sc.mode}_${STATE.mainPeriod || '10Y'}_${tag}.csv`);
         } else if (kind === 'drawdownSeries' || kind === 'drawdownTop5') {
-          const ddExp = ex.drawdownData;
+          const ddExp = ex.drawdownData || TRANSIENT.drawdownExport;
           if (!ddExp || !ddExp.data || !ddExp.data.dates || !ddExp.data.dates.length) {
             showToast('No drawdown data available.', 'warn'); return;
           }
@@ -3880,6 +4325,7 @@
       });
     });
 
+
     // 月度分析基金选择器
     const selMonth = document.getElementById('selMonthlyFund');
     if (selMonth) selMonth.addEventListener('change', () => {
@@ -4001,7 +4447,7 @@
             <tr><th>Display Value</th><td><b>${esc(formatMetricDisplay(rowDef, cell))}</b></td></tr>
             <tr><th>Raw Value (CSV)</th><td><code>${cell.value !== null && cell.value !== undefined ? esc(String(cell.value)) : '(empty / N/A)'}</code></td></tr>
             <tr><th>Effective Span</th><td>${esc(cell.span || '—')}</td></tr>
-            <tr><th>Data Frequency</th><td>${fund.series.isReliableDaily ? 'Reliable Daily' : 'Non-Daily'} (median gap ${fund.series.medianGapDays ?? '—'}d)</td></tr>
+            <tr><th>Data Frequency</th><td>${fund.series.isReliableDaily ? 'Daily' : (fund.series.isReliableWeekly ? 'Weekly' : (fund.series.isReliableBiweekly ? 'Biweekly' : (fund.series.isReliableMonthly ? 'Monthly' : 'Irregular')))} (median gap ${fund.series.medianGapDays ?? '—'}d)</td></tr>
             <tr><th>Formula / Rule</th><td><code>${esc(cell.formula || '—')}</code></td></tr>
             <tr><th>说明 / 不可计算原因</th><td>${esc(cell.reason || '计算正常，满足口径条件')}</td></tr>
           </table>
@@ -4136,8 +4582,255 @@
         }
       } catch (_) {}
     }
+    await hydrateDefaultUcitsFromFtBeforeInit();
     renderAll();
     backfillMissingBbgTickers();
+  }
+
+  function resolveDefaultUcitsFtSymbol(fund) {
+    if (!fund || fund.isImported) return null;
+    if (fund.ftSymbol && typeof fund.ftSymbol === 'string') return fund.ftSymbol.trim();
+    const cat = STATE && STATE.officialCatalog && (STATE.officialCatalog[fund.id] || STATE.officialCatalog[fund.ticker]);
+    const isinField = (fund.meta && fund.meta.fields && fund.meta.fields.isinCusip && fund.meta.fields.isinCusip.value)
+      || (cat && cat.fields && cat.fields.isinCusip && cat.fields.isinCusip.value)
+      || '';
+    const mIsin = String(isinField).toUpperCase().match(/\b((?:LU|IE|FR|DE|NL|ES|IT|AT|BE|FI|SE|DK|NO|CH|GB|LI)[A-Z0-9]{9}[0-9])\b/);
+    if (!mIsin) return null;
+    const rawCcy = String(fund.currency || 'USD').trim().toUpperCase();
+    const ftCcy = rawCcy === 'GBP' && fund.currency === 'GBp' ? 'GBX' : rawCcy;
+    return `${mIsin[1]}:${ftCcy}`;
+  }
+
+  function applyFtMetaToFundAndCatalog(fund, ftSym, fm, asOf, ccy) {
+    if (!fund || !fm || typeof fm !== 'object') return;
+    if (!fund.meta) fund.meta = {};
+    if (!fund.meta.fields) fund.meta.fields = {};
+    const cat = (!fund.isImported && STATE && STATE.officialCatalog && STATE.officialCatalog[fund.ticker]) ? STATE.officialCatalog[fund.ticker] : null;
+    if (cat && !cat.fields) cat.fields = {};
+    const srcLabel = `FT Markets Data (${ftSym})`;
+    const setBoth = (k, val, scope) => {
+      if (!val) return;
+      const rec = { value: val, source: srcLabel, asOf, currency: ccy, scope };
+      fund.meta.fields[k] = rec;
+      if (cat) cat.fields[k] = { ...rec };
+    };
+    setBoth('name', fm.name, '份额级');
+    setBoth('isinCusip', fm.isin, '份额级');
+    setBoth('aum', fm.aum, '基金级');
+    setBoth('expenseRatio', fm.expenseRatio, '份额级');
+    setBoth('morningstarRating', fm.morningstarRating, '份额级');
+    setBoth('manager', fm.manager, '基金级');
+    setBoth('shareInceptionDate', fm.shareInceptionDate || fm.inceptionDate, '份额级');
+    setBoth('fundInceptionDate', fm.inceptionDate || fm.shareInceptionDate, '基金级');
+  }
+
+  function isSeriesStaleForLiveRefresh(asOfIso) {
+    if (!asOfIso || typeof asOfIso !== 'string') return true;
+    const tAsOf = Date.parse(asOfIso + 'T00:00:00Z');
+    if (!Number.isFinite(tAsOf)) return true;
+    const now = new Date();
+    const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+    return ((todayUtc - tAsOf) / 86400000) >= 1;
+  }
+
+  function resolveLiveRefreshSpec(obj, kind) {
+    if (!obj || typeof obj !== 'object') return null;
+    if (kind === 'ref' && obj.id === 'FF_RF_DAILY') return null;
+    const srcStr = String(obj.source || '');
+    const idStr = String(obj.id || '');
+    const sk = String(obj.sourceKind || '').toLowerCase();
+
+    // Never auto-fetch local file uploads or offline pasted tables
+    if (obj.isImported && /离线|粘贴|本地|上传|CSV|Excel|\.xlsx|\.csv/i.test(srcStr)) {
+      return null;
+    }
+
+    // 1. Built-in default UCITS fund -> FT Markets
+    if (kind === 'fund' && !obj.isImported) {
+      const defFt = resolveDefaultUcitsFtSymbol(obj);
+      if (defFt) {
+        return { provider: 'ft', symbol: defFt, url: apiUrl(`/api/ft/chart?symbol=${encodeURIComponent(defFt)}&years=25`) };
+      }
+    }
+
+    // 2. Online-imported FT Markets fund or custom benchmark
+    if (sk === 'ft' || /FT Markets/i.test(srcStr) || idStr.startsWith('BM_FT_')) {
+      // 已升级为 Yahoo Total Return 的自定义 Benchmark 直接走 Yahoo 复权收盘价刷新（单跳、含分红再投资）
+      if (kind === 'ref' && obj.yahooTrSymbol) {
+        const ySym = String(obj.yahooTrSymbol).trim().toUpperCase();
+        return { provider: 'yahoo', symbol: ySym, url: apiUrl(`/api/yahoo/chart?symbol=${encodeURIComponent(ySym)}`) };
+      }
+      let ftSym = (obj.ftSymbol && String(obj.ftSymbol).trim()) || '';
+      if (!ftSym) {
+        const mParen = srcStr.match(/FT Markets[^()]*\(([^()]+)\)/i);
+        if (mParen && mParen[1] && !/Custom Benchmark/i.test(mParen[1])) ftSym = mParen[1].trim();
+      }
+      if (!ftSym && obj.rawSymbol) {
+        const rs = String(obj.rawSymbol).trim().toUpperCase();
+        if (rs.includes(':')) ftSym = rs;
+        else if (/^[A-Z]{2}[A-Z0-9]{9}[0-9]$/.test(rs)) ftSym = `${rs}:${String(obj.currency || 'USD').toUpperCase()}`;
+        else if (rs) ftSym = rs;
+      }
+      if (!ftSym) {
+        const ic = obj.meta && obj.meta.fields && obj.meta.fields.isinCusip && obj.meta.fields.isinCusip.value;
+        const mIsin = String(ic || '').toUpperCase().match(/\b([A-Z]{2}[A-Z0-9]{9}[0-9])\b/);
+        if (mIsin) ftSym = `${mIsin[1]}:${String(obj.currency || 'USD').toUpperCase()}`;
+      }
+      // 兼容旧版 localStorage 中仅保存了 Bloomberg Ticker（如 "SDHY LN"）的自定义 FT Benchmark
+      if (!ftSym && obj.ticker) {
+        const mapped = mapBbgOrFtTickerToYahoo(obj.ticker, null);
+        if (mapped && mapped.symbol) ftSym = mapped.symbol;
+        else ftSym = String(obj.ticker).trim().toUpperCase();
+      }
+      if (ftSym) {
+        return { provider: 'ft', symbol: ftSym, url: apiUrl(`/api/ft/chart?symbol=${encodeURIComponent(ftSym)}&years=25`) };
+      }
+      return null;
+    }
+
+    // 3. Online-imported Eastmoney / 天天基金
+    if (sk === 'eastmoney' || /Eastmoney|天天基金/i.test(srcStr) || idStr.startsWith('BM_EASTMONEY_')) {
+      const mCode = srcStr.match(/\b(\d{6})\b/) || String(obj.rawSymbol || '').match(/\b(\d{6})\b/) || String(obj.ticker || '').match(/\b(\d{6})\b/);
+      if (mCode) {
+        return { provider: 'eastmoney', symbol: mCode[1], url: apiUrl(`/api/eastmoney/fund?code=${encodeURIComponent(mCode[1])}`) };
+      }
+      return null;
+    }
+
+    // 4. Built-in or online-imported Yahoo Finance fund / benchmark / RF
+    if (!obj.isImported || sk === 'yahoo' || /Yahoo Finance/i.test(srcStr) || idStr.startsWith('BM_YAHOO_')) {
+      const sym = String(obj.rawSymbol || obj.ticker || '').trim();
+      if (!sym) return null;
+      const isQueryLookup = /^[A-Z]{2}[A-Z0-9]{9}[0-9]$/i.test(sym);
+      const qParam = isQueryLookup ? `query=${encodeURIComponent(sym)}` : `symbol=${encodeURIComponent(sym)}`;
+      return { provider: 'yahoo', symbol: sym, url: apiUrl(`/api/yahoo/chart?${qParam}`) };
+    }
+
+    return null;
+  }
+
+  async function fetchAndUpdateBuiltInTarget(obj, kind, timeoutMs) {
+    if (!obj) return false;
+    const spec = resolveLiveRefreshSpec(obj, kind);
+    if (!spec) return false;
+    const key = `${kind}:${obj.id}`;
+    if (!TRANSIENT.liveRefreshedKeys) TRANSIENT.liveRefreshedKeys = new Set();
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, timeoutMs || 12000) : null;
+    try {
+      const resp = await fetch(
+        spec.url,
+        ctrl ? { cache: 'no-store', signal: ctrl.signal } : { cache: 'no-store' }
+      );
+      if (!resp || !resp.ok) return false;
+      const json = await resp.json();
+      if (!json || !json.ok || !Array.isArray(json.rows) || json.rows.length < 2) return false;
+      const ccy = json.currency || obj.currency || 'USD';
+      let baseRows = json.rows;
+      let trUp = { upgraded: false };
+      if (spec.provider === 'ft') {
+        trUp = await maybeUpgradeFtRowsToYahooTotalReturn(obj.rawSymbol || spec.symbol || obj.ticker, json, json.rows, ccy);
+        if (trUp.upgraded) baseRows = trUp.rows;
+      }
+      const rawRows = (String(obj.ticker || '').toUpperCase() === '^IRX')
+        ? convertAnnualYieldRowsToTri(baseRows)
+        : baseRows;
+      const cleaned = E.validateAndCleanSeries(rawRows, obj.seriesType || 'price');
+      if (cleaned.dates.length < 2) return false;
+      const encoded = encodeRowsIntoPool(cleaned.dates.map((d, i) => [d, cleaned.values[i]]));
+      const asOf = cleaned.dates[cleaned.dates.length - 1];
+      obj.idxArr = encoded.idxArr;
+      obj.valArr = encoded.valArr;
+      obj.asOf = asOf;
+      obj.currency = ccy;
+      if (spec.provider === 'ft') {
+        obj.sourceKind = 'ft';
+        obj.ftSymbol = json.symbol || spec.symbol;
+        obj.trChecked = true;
+        if (trUp.upgraded) {
+          obj.yahooTrSymbol = trUp.yahooSymbol;
+          obj.returnBasis = trUp.returnBasis;
+          if (kind === 'ref') {
+            obj.source = `FT Markets + Yahoo Total Return (${trUp.yahooSymbol})`;
+          } else {
+            obj.source = `FT Markets + Yahoo Total Return (${trUp.yahooSymbol})`;
+          }
+        } else if (!obj.isImported) {
+          obj.source = `FT Markets Data (${spec.symbol})`;
+          obj.returnBasis = 'FT Markets Data (Close / NAV)';
+        }
+        if (json.meta && typeof json.meta === 'object') {
+          applyFtMetaToFundAndCatalog(obj, spec.symbol, json.meta, asOf, ccy);
+        }
+      }
+      SERIES_CACHE.delete(obj.id);
+      TRANSIENT.liveRefreshedKeys.add(key);
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  function refreshBuiltInTargetIfStale(obj, kind) {
+    if (!canLiveFetch() || !obj) return;
+    const spec = resolveLiveRefreshSpec(obj, kind);
+    if (!spec) return;
+    const key = `${kind}:${obj.id}`;
+    if (TRANSIENT.liveRefreshedKeys && TRANSIENT.liveRefreshedKeys.has(key)) return;
+    if (spec.provider !== 'ft' && !isSeriesStaleForLiveRefresh(obj.asOf)) return;
+    fetchAndUpdateBuiltInTarget(obj, kind, 12000).then(ok => {
+      if (ok) {
+        STATE.meta.fetchedAtUtc = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+        if (obj.isImported) persistLocalBenchmarks();
+        renderAll();
+      }
+    });
+  }
+
+  async function hydrateDefaultUcitsFromFtBeforeInit() {
+    if (!canLiveFetch() || !STATE || !STATE.funds || !Array.isArray(STATE.selectedFundIds)) return;
+    const targets = [];
+    const seen = new Set();
+    for (const fid of STATE.selectedFundIds) {
+      const f = STATE.funds[fid];
+      if (!f) continue;
+      const spec = resolveLiveRefreshSpec(f, 'fund');
+      if (!spec) continue;
+      if (spec.provider === 'ft' || isSeriesStaleForLiveRefresh(f.asOf)) {
+        targets.push({ kind: 'fund', obj: f });
+        seen.add(`fund:${f.id}`);
+      }
+    }
+    const activeRefIds = [STATE.benchmarkId, STATE.rfSeriesId].filter(Boolean);
+    for (const rid of activeRefIds) {
+      const r = STATE.references && STATE.references[rid];
+      if (!r) continue;
+      const rk = `ref:${r.id}`;
+      if (seen.has(rk)) continue;
+      const spec = resolveLiveRefreshSpec(r, 'ref');
+      if (!spec) continue;
+      if (isSeriesStaleForLiveRefresh(r.asOf) || (spec.provider === 'ft' && !r.trChecked)) {
+        targets.push({ kind: 'ref', obj: r });
+        seen.add(rk);
+      }
+    }
+    if (!targets.length) return;
+    const appEl = document.getElementById('app');
+    if (appEl) {
+      const lbls = targets.filter(t => t.kind === 'fund').map(t => esc(t.obj.ticker || t.obj.id)).join(', ');
+      appEl.innerHTML = `<style>@keyframes ftInitSpin{to{transform:rotate(360deg)}}</style><div style="min-height:48vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:#475569;font-size:13px;padding:24px;text-align:center"><div style="width:26px;height:26px;border:2.5px solid #e2e8f0;border-top-color:#1d4ed8;border-radius:50%;animation:ftInitSpin .8s linear infinite"></div><div>Updating latest market data${lbls ? ` (${lbls})` : ''}...</div></div>`;
+    }
+    const results = await Promise.allSettled(targets.map(t => fetchAndUpdateBuiltInTarget(t.obj, t.kind, 12000)));
+    const anyOk = results.some(r => r.status === 'fulfilled' && r.value);
+    const anyImportedOk = targets.some((t, i) => t.obj.isImported && results[i].status === 'fulfilled' && results[i].value);
+    if (anyOk) {
+      STATE.meta.fetchedAtUtc = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+    }
+    if (anyImportedOk) {
+      persistLocalBenchmarks();
+    }
   }
 
   function extractLookupCodeFromFund(f) {

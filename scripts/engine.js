@@ -2311,28 +2311,26 @@
   }
 
   const STRESS_SCENARIOS = [
-    { id: 'bond_rout_1994', name: 'Global Bond Rout 1994', shortLabel: '1994 Bond', category: 'Rates', start: '1994-02-04', end: '1994-05-09', note: 'Fed surprise tightening cycle; 10Y Treasury yield surged' },
+    { id: 'bond_rout_1994', name: 'Global Bond Rout 1994', shortLabel: '1994 Bond', category: 'Rates', start: '1994-02-04', end: '1994-11-07', note: 'Fed surprise tightening cycle; 10Y Treasury yield surged from ~5.8% to >8.0%' },
     { id: 'asian_crisis_1997', name: 'Asian Currency Crisis 1997', shortLabel: '1997 Asia', category: 'Macro', start: '1997-07-02', end: '1997-10-27', note: 'Thai Baht float triggered EM FX contagion & global Oct mini-crash' },
     { id: 'russia_ltcm_1998', name: 'Russia & LTCM Crisis 1998', shortLabel: '1998 LTCM', category: 'Credit', start: '1998-07-17', end: '1998-10-08', note: 'Russian sovereign default & LTCM hedge fund liquidity crisis' },
-    { id: 'it_bubble_2000', name: 'IT Bubble Burst 2000–01', shortLabel: '2000 Tech', category: 'Equity', start: '2000-03-24', end: '2001-04-04', note: 'Dot-com peak to initial bear trough (S&P 500 -27.8%, Nasdaq -67%)' },
-    { id: 'sep11_2001', name: '9/11 Attacks 2001', shortLabel: '2001 9/11', category: 'Macro', start: '2001-09-10', end: '2001-09-21', note: 'Pre-attack close to post-reopening trough' },
-    { id: 'corp_credit_2002', name: 'Corporate Credit Event 2002', shortLabel: '2002 Credit', category: 'Credit', start: '2002-05-17', end: '2002-10-09', note: 'WorldCom / accounting scandals & dot-com cycle final bottom' },
-    { id: 'bond_corr_2004', name: 'Bond Correction 2004', shortLabel: '2004 Bond', category: 'Rates', start: '2004-03-16', end: '2004-06-14', note: 'Pre-Fed rate hike bond repricing as 10Y yields jumped' },
-    { id: 'qemn_2007', name: 'Quant Meltdown (QEMN) 2007', shortLabel: '2007 Quant', category: 'Credit', start: '2007-07-19', end: '2007-08-15', note: 'Subprime hedge fund stress & Aug 2007 quant deleveraging' },
-    { id: 'gfc_2008', name: 'Global Financial Crisis (GFC) 2008', shortLabel: '2008 GFC', category: 'Equity', start: '2007-10-09', end: '2009-03-09', note: 'Lehman collapse & systemic global bear market (S&P 500 -56.8%)' },
-    { id: 'flash_crash_2010', name: 'Flash Crash & Euro Contagion 2010', shortLabel: '2010 Flash', category: 'Equity', start: '2010-04-23', end: '2010-07-02', note: 'Greek bailout shock & May 6 Flash Crash (S&P 500 -16.0%)' },
-    { id: 'euro_debt_2011', name: 'European Debt Crisis 2011', shortLabel: '2011 Euro', category: 'Credit', start: '2011-04-29', end: '2011-10-03', note: 'Eurozone sovereign crisis & US S&P credit downgrade (-19.4%)' },
+    { id: 'dotcom_bust_2000', name: 'Dot-Com Bubble Burst 2000–02', shortLabel: '00–02 Tech', category: 'Equity', start: '2000-03-24', end: '2002-10-09', note: 'Full dot-com bear market peak-to-trough incl. 2002 accounting/credit wave (S&P 500 -49%, Nasdaq -78%)' },
+    { id: 'sep11_2001', name: '9/11 Attacks 2001', shortLabel: '2001 9/11', category: 'Macro', start: '2001-09-10', end: '2001-09-21', note: 'Geopolitical event shock: pre-attack close to post-reopening trough' },
+    { id: 'gfc_2008', name: 'Global Financial Crisis (GFC)', shortLabel: '2008 GFC', category: 'Equity', start: '2007-10-09', end: '2009-03-09', note: 'Subprime & Lehman systemic global bear market (S&P 500 -56.8%)' },
+    { id: 'euro_debt_2011', name: 'European Debt Crisis 2011', shortLabel: '2011 Euro', category: 'Credit', start: '2011-04-29', end: '2011-10-03', note: 'Eurozone sovereign debt crisis & US S&P credit downgrade (-19.4%)' },
     { id: 'taper_2013', name: 'Taper Tantrum 2013', shortLabel: '2013 Taper', category: 'Rates', start: '2013-05-02', end: '2013-09-05', note: 'Fed QE tapering signal triggered sharp bond & EM sell-off' },
-    { id: 'china_2015', name: 'China Devaluation & Oil Rout 2015–16', shortLabel: '2015 China', category: 'Macro', start: '2015-05-21', end: '2016-02-11', note: 'CNY 811 reform, China A-share sell-off & crude oil plunge' },
-    { id: 'eq_corr_2018', name: 'Q4 Equity Correction 2018', shortLabel: '2018 Q4', category: 'Equity', start: '2018-09-20', end: '2018-12-24', note: 'Fed QT & US-China trade friction (S&P 500 -19.8%)' },
-    { id: 'covid_2020', name: 'COVID-19 Pandemic Crash 2020', shortLabel: '2020 COVID', category: 'Equity', start: '2020-02-19', end: '2020-03-23', note: 'Fastest bear market in modern history (S&P 500 -33.9% in 33d)' },
-    { id: 'ukraine_2022', name: 'Ukraine War & Inflation Bear 2022', shortLabel: '2022 Bear', category: 'Macro', start: '2022-01-03', end: '2022-10-12', note: 'Inflation shock, Ukraine war & simultaneous stock/bond bear market' },
-    { id: 'fed_hike_2022', name: 'Fed Rate Hike Cycle 2022–23', shortLabel: '22–23 Hike', category: 'Rates', start: '2022-03-16', end: '2023-07-26', note: 'Fed lifted policy rate from 0.25% to 5.50% (fastest hike in 40y)' },
-    { id: 'svb_2023', name: 'US Regional Banking Crisis (SVB) 2023', shortLabel: '2023 SVB', category: 'Credit', start: '2023-03-06', end: '2023-03-13', note: 'Silicon Valley Bank collapse & Credit Suisse emergency rescue', isNew: true },
-    { id: 'hfl_2023', name: 'Higher-for-Longer Bond Rout 2023', shortLabel: '2023 H4L', category: 'Rates', start: '2023-07-31', end: '2023-10-27', note: 'US 10Y yield broke 5.0%; S&P 500 -10.3% & duration sell-off', isNew: true },
-    { id: 'yen_carry_2024', name: 'Yen Carry Trade Unwind 2024', shortLabel: '2024 Yen', category: 'Macro', start: '2024-07-16', end: '2024-08-05', note: 'BoJ rate hike + US Sahm Rule trigger; Nikkei -12% single day', isNew: true },
-    { id: 'tariff_2025', name: 'US Tariff Shock ("Liberation Day") 2025', shortLabel: '2025 Tariff', category: 'Macro', start: '2025-02-19', end: '2025-04-08', note: 'Reciprocal tariff shock sent S&P 500 down -18.9% peak-to-trough', isNew: true },
-    { id: 'tech_corr_2026', name: 'Tech & Valuation Correction 2026', shortLabel: '2026 Corr', category: 'Equity', start: '2026-10-06', end: '2026-11-20', note: 'S&P 500 -11.6% & Nasdaq ~-18% valuation pullback', isNew: true }
+    { id: 'china_2015', name: 'China Devaluation & Oil Rout 2015–16', shortLabel: '2015 China', category: 'Macro', start: '2015-05-21', end: '2016-02-11', note: 'CNY 811 reform, China A-share sell-off & crude oil plunge (HY energy stress)' },
+    { id: 'eq_corr_2018', name: 'Q4 Equity & Credit Sell-Off 2018', shortLabel: '2018 Q4', category: 'Equity', start: '2018-09-20', end: '2018-12-24', note: 'Fed QT & US-China trade friction (S&P 500 -19.8%, HY spreads widened)' },
+    { id: 'covid_2020', name: 'COVID-19 Pandemic Crash 2020', shortLabel: '2020 COVID', category: 'Equity', start: '2020-02-19', end: '2020-03-23', note: 'Fastest bear market & liquidity dash-for-cash in modern history (S&P 500 -33.9%)' },
+    { id: 'inflation_2022', name: 'Inflation & Rate Shock 2022', shortLabel: '2022 Rates', category: 'Rates', start: '2022-01-03', end: '2022-10-21', note: '40-year high inflation & rapid Fed tightening; simultaneous stock & bond bear market' },
+    { id: 'ukraine_war_2022', name: 'Russia–Ukraine War Outbreak 2022', shortLabel: '2022 War', category: 'Macro', start: '2022-02-23', end: '2022-03-08', note: 'Geopolitical shock: pre-invasion close to initial trough as Brent oil topped $125/bbl' },
+    { id: 'svb_2023', name: 'SVB & Credit Suisse Crisis 2023', shortLabel: '2023 SVB', category: 'Credit', start: '2023-03-06', end: '2023-03-20', note: 'Silicon Valley Bank collapse & Credit Suisse UBS rescue / AT1 write-down' },
+    { id: 'hfl_2023', name: 'Higher-for-Longer Bond Rout 2023', shortLabel: '2023 H4L', category: 'Rates', start: '2023-07-31', end: '2023-10-27', note: 'US 10Y Treasury yield broke 5.0%; S&P 500 -10.3% & long-duration bond sell-off' },
+    { id: 'yen_carry_2024', name: 'Yen Carry Trade Unwind 2024', shortLabel: '2024 Yen', category: 'Macro', start: '2024-07-16', end: '2024-08-05', note: 'BoJ rate hike + US Sahm Rule trigger; Nikkei -12% single day' },
+    { id: 'tariff_2025', name: 'US Tariff Shock ("Liberation Day") 2025', shortLabel: '2025 Tariff', category: 'Macro', start: '2025-02-19', end: '2025-04-08', note: 'Reciprocal tariff shock sent S&P 500 down -18.8% peak-to-trough' },
+    { id: 'us_iran_war_2026', name: 'US–Iran War Outbreak 2026', shortLabel: '2026 Iran', category: 'Macro', start: '2026-02-27', end: '2026-03-30', note: 'US-Israel strikes on Iran (Feb 28) & Strait of Hormuz oil shock; SPY -7.6%, Kospi -18% in 2d', isNew: true },
+    { id: 'lev_unwind_2026', name: 'AI & Leverage Unwind 2026', shortLabel: '2026 Unwind', category: 'Equity', start: '2026-07-10', end: '2026-07-29', note: 'Crowded leveraged AI/semiconductor deleveraging (QQQ -8.8%) & 30Y yield spike to 5.25%', isNew: true },
+    { id: 'tech_corr_2026', name: 'Tech & Valuation Correction 2026', shortLabel: '2026 Corr', category: 'Equity', start: '2026-10-06', end: '2026-11-20', note: 'AI valuation pullback & mega-cap earnings shock (SPY -11.5%, QQQ -19.9%)', isNew: true }
   ];
 
   function findLastDateOnOrBefore(dates, targetIso) {

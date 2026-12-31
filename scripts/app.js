@@ -340,6 +340,247 @@
   // 运行时解压后的序列缓存
   let SERIES_CACHE = new Map();
 
+  // Stress Scenarios: 优先读取外部 ./stress-scenarios.json（GitHub 网页直接维护，无需重打包），并合并浏览器本地自定义情景
+  const CUSTOM_STRESS_LS_KEY = 'FUND_ANALYSIS_CUSTOM_STRESS_V1';
+  let EXTERNAL_STRESS_SCENARIOS = null;
+  let CUSTOM_STRESS_SCENARIOS = [];
+
+  function normalizeStressScenarioItem(raw, isCustom) {
+    if (!raw || typeof raw !== 'object') return null;
+    const name = String(raw.name || '').trim();
+    const start = String(raw.start || '').trim().slice(0, 10);
+    const end = String(raw.end || '').trim().slice(0, 10);
+    if (!name || !/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end) || start > end) {
+      return null;
+    }
+    const validCats = ['Equity', 'Rates', 'Credit', 'Macro'];
+    const rawCat = String(raw.category || 'Macro').trim();
+    const category = validCats.find(c => c.toLowerCase() === rawCat.toLowerCase()) || 'Macro';
+    const yearTag = start.slice(0, 4);
+    const autoShort = `${yearTag} ${name.replace(/^\d{4}\s*/, '').split(/\s+/).slice(0, 2).join(' ')}`.slice(0, 14).trim();
+    const shortLabel = String(raw.shortLabel || '').trim() || autoShort;
+    const id = String(raw.id || '').trim() || `${isCustom ? 'custom' : 'ext'}_${start.replace(/-/g, '')}_${name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 24)}`;
+    return {
+      id,
+      name,
+      shortLabel,
+      category,
+      start,
+      end,
+      note: String(raw.note || '').trim() || `${name} (${start} ~ ${end})`,
+      isNew: Boolean(raw.isNew),
+      isCustom: Boolean(isCustom || raw.isCustom)
+    };
+  }
+
+  function loadCustomStressScenariosFromStorage() {
+    try {
+      if (typeof localStorage === 'undefined' || !localStorage) return;
+      const raw = localStorage.getItem(CUSTOM_STRESS_LS_KEY);
+      if (!raw) { CUSTOM_STRESS_SCENARIOS = []; return; }
+      const arr = JSON.parse(raw);
+      if (!Array.isArray(arr)) { CUSTOM_STRESS_SCENARIOS = []; return; }
+      CUSTOM_STRESS_SCENARIOS = arr.map(x => normalizeStressScenarioItem(x, true)).filter(Boolean);
+    } catch (_) {
+      CUSTOM_STRESS_SCENARIOS = [];
+    }
+  }
+
+  function saveCustomStressScenariosToStorage() {
+    try {
+      if (typeof localStorage === 'undefined' || !localStorage) return;
+      const clean = CUSTOM_STRESS_SCENARIOS.map(sc => ({
+        id: sc.id,
+        name: sc.name,
+        shortLabel: sc.shortLabel,
+        category: sc.category,
+        start: sc.start,
+        end: sc.end,
+        note: sc.note
+      }));
+      localStorage.setItem(CUSTOM_STRESS_LS_KEY, JSON.stringify(clean));
+    } catch (_) {}
+  }
+
+  async function loadExternalStressScenarios() {
+    if (typeof location === 'undefined' || !/^https?:$/i.test(location.protocol) || typeof fetch !== 'function') {
+      return false;
+    }
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, 4000) : null;
+    try {
+      const resp = await fetch('./stress-scenarios.json', ctrl ? { cache: 'no-store', signal: ctrl.signal } : { cache: 'no-store' });
+      if (!resp || !resp.ok) return false;
+      const data = await resp.json();
+      const rawList = Array.isArray(data) ? data : (data && Array.isArray(data.scenarios) ? data.scenarios : null);
+      if (!rawList || !rawList.length) return false;
+      const parsed = rawList.map(x => normalizeStressScenarioItem(x, false)).filter(Boolean);
+      if (!parsed.length) return false;
+      EXTERNAL_STRESS_SCENARIOS = parsed;
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  function getAllStressScenarios() {
+    const base = (Array.isArray(EXTERNAL_STRESS_SCENARIOS) && EXTERNAL_STRESS_SCENARIOS.length)
+      ? EXTERNAL_STRESS_SCENARIOS
+      : E.STRESS_SCENARIOS;
+    const merged = [];
+    const seen = new Set();
+    for (const sc of base) {
+      if (!sc || seen.has(sc.id)) continue;
+      seen.add(sc.id);
+      merged.push(sc);
+    }
+    for (const sc of CUSTOM_STRESS_SCENARIOS) {
+      if (!sc || seen.has(sc.id)) continue;
+      seen.add(sc.id);
+      merged.push({ ...sc, isCustom: true });
+    }
+    merged.sort((a, b) => String(a.start || '').localeCompare(String(b.start || '')));
+    return merged;
+  }
+
+  function deleteCustomStressScenario(id) {
+    const before = CUSTOM_STRESS_SCENARIOS.length;
+    CUSTOM_STRESS_SCENARIOS = CUSTOM_STRESS_SCENARIOS.filter(sc => sc.id !== id);
+    if (CUSTOM_STRESS_SCENARIOS.length !== before) {
+      saveCustomStressScenariosToStorage();
+      renderAll();
+      showToast('Custom stress scenario removed.', 'info');
+    }
+  }
+
+  function openCustomStressModal() {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const listHtml = CUSTOM_STRESS_SCENARIOS.length
+      ? `
+        <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border)">
+          <div style="font-size:12px;font-weight:600;color:var(--text);margin-bottom:8px">Saved Custom Scenarios (${CUSTOM_STRESS_SCENARIOS.length})</div>
+          <div style="display:flex;flex-direction:column;gap:8px;max-height:190px;overflow:auto">
+            ${CUSTOM_STRESS_SCENARIOS.map(sc => `
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2, #f8fafc)">
+                <div style="min-width:0">
+                  <div style="font-size:12.5px;font-weight:600;color:var(--text)">${esc(sc.name)} <span class="stress-cat-pill cat-${sc.category.toLowerCase()}" style="margin-left:4px">${esc(sc.category)}</span></div>
+                  <div style="font-size:11px;color:var(--muted);margin-top:2px">${esc(sc.start)} ~ ${esc(sc.end)}${sc.note ? ` · ${esc(sc.note)}` : ''}</div>
+                </div>
+                <div style="display:flex;gap:6px;flex-shrink:0">
+                  <button type="button" class="btn-dl" data-copy-custom-stress-json="${esc(sc.id)}" title="Copy JSON object to paste into GitHub stress-scenarios.json">Copy JSON</button>
+                  <button type="button" class="btn-dl" data-modal-del-custom-stress="${esc(sc.id)}" style="color:#dc2626;border-color:rgba(220,38,38,0.35)">Delete</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `
+      : '';
+
+    const html = `
+      <form id="customStressForm" style="display:flex;flex-direction:column;gap:12px">
+        <div style="display:grid;grid-template-columns:1fr 140px;gap:10px">
+          <div>
+            <label style="display:block;font-size:11.5px;font-weight:600;color:var(--muted);margin-bottom:4px">Scenario Name *</label>
+            <input type="text" id="csNameInput" required placeholder="e.g., Middle East Oil Shock 2027" style="width:100%;padding:7px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;background:var(--card-bg,#fff);color:var(--text)" />
+          </div>
+          <div>
+            <label style="display:block;font-size:11.5px;font-weight:600;color:var(--muted);margin-bottom:4px">Category</label>
+            <select id="csCatInput" style="width:100%;padding:7px 8px;border:1px solid var(--border);border-radius:6px;font-size:13px;background:var(--card-bg,#fff);color:var(--text)">
+              <option value="Macro">Macro</option>
+              <option value="Equity">Equity</option>
+              <option value="Rates">Rates</option>
+              <option value="Credit">Credit</option>
+            </select>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 140px;gap:10px">
+          <div>
+            <label style="display:block;font-size:11.5px;font-weight:600;color:var(--muted);margin-bottom:4px">Start Date *</label>
+            <input type="date" id="csStartInput" required max="${todayIso}" style="width:100%;padding:7px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;background:var(--card-bg,#fff);color:var(--text)" />
+          </div>
+          <div>
+            <label style="display:block;font-size:11.5px;font-weight:600;color:var(--muted);margin-bottom:4px">End Date *</label>
+            <input type="date" id="csEndInput" required max="${todayIso}" style="width:100%;padding:7px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;background:var(--card-bg,#fff);color:var(--text)" />
+          </div>
+          <div>
+            <label style="display:block;font-size:11.5px;font-weight:600;color:var(--muted);margin-bottom:4px">Short Label</label>
+            <input type="text" id="csShortInput" placeholder="e.g., 2027 Oil" maxlength="16" style="width:100%;padding:7px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;background:var(--card-bg,#fff);color:var(--text)" />
+          </div>
+        </div>
+        <div>
+          <label style="display:block;font-size:11.5px;font-weight:600;color:var(--muted);margin-bottom:4px">Description / Note (Optional)</label>
+          <input type="text" id="csNoteInput" placeholder="Brief summary of market trigger & impact" style="width:100%;padding:7px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;background:var(--card-bg,#fff);color:var(--text)" />
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:2px">
+          <button type="submit" class="p-btn active" style="padding:7px 16px;font-weight:600">+ Add Scenario</button>
+        </div>
+      </form>
+      ${listHtml}
+      <div style="margin-top:12px;font-size:11px;color:var(--muted);line-height:1.5">
+        Custom scenarios are saved locally in your browser. To share permanently across all users without rebuilding <code>index.html</code>, click <b>Copy JSON</b> and paste into <code>stress-scenarios.json</code> in your GitHub repository.
+      </div>
+    `;
+    openModal('Add Custom Stress Scenario', html);
+
+    const form = document.getElementById('customStressForm');
+    if (form) {
+      form.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const item = normalizeStressScenarioItem({
+          name: document.getElementById('csNameInput').value,
+          category: document.getElementById('csCatInput').value,
+          start: document.getElementById('csStartInput').value,
+          end: document.getElementById('csEndInput').value,
+          shortLabel: document.getElementById('csShortInput').value,
+          note: document.getElementById('csNoteInput').value
+        }, true);
+        if (!item) {
+          showToast('Please enter a valid scenario name and date range (Start Date <= End Date).', 'error');
+          return;
+        }
+        CUSTOM_STRESS_SCENARIOS = CUSTOM_STRESS_SCENARIOS.filter(x => x.id !== item.id);
+        CUSTOM_STRESS_SCENARIOS.push(item);
+        saveCustomStressScenariosToStorage();
+        const modal = document.getElementById('detailModal');
+        if (modal) modal.classList.remove('open');
+        renderAll();
+        showToast(`Added custom stress scenario: ${item.name} (${item.start} ~ ${item.end}).`, 'success');
+      });
+    }
+    document.querySelectorAll('[data-modal-del-custom-stress]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-modal-del-custom-stress');
+        deleteCustomStressScenario(id);
+        openCustomStressModal();
+      });
+    });
+    document.querySelectorAll('[data-copy-custom-stress-json]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-copy-custom-stress-json');
+        const sc = CUSTOM_STRESS_SCENARIOS.find(x => x.id === id);
+        if (!sc) return;
+        const snippet = JSON.stringify({
+          id: sc.id.replace(/^custom_/, ''),
+          name: sc.name,
+          shortLabel: sc.shortLabel,
+          category: sc.category,
+          start: sc.start,
+          end: sc.end,
+          note: sc.note
+        }, null, 2);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(snippet).then(() => {
+            btn.textContent = 'COPIED ✓';
+            setTimeout(() => { btn.textContent = 'Copy JSON'; }, 1600);
+          }).catch(() => {});
+        }
+      });
+    });
+  }
+
   function esc(s) {
     if (s === null || s === undefined) return '';
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -2396,9 +2637,10 @@
       if (!d0) return minDt;
       return (!minDt || d0 < minDt) ? d0 : minDt;
     }, null);
+    const allStressScenarios = getAllStressScenarios();
     const eligibleStressScenarios = earliestFundInception
-      ? E.STRESS_SCENARIOS.filter(sc => sc.start >= earliestFundInception)
-      : E.STRESS_SCENARIOS;
+      ? allStressScenarios.filter(sc => sc.isCustom || sc.start >= earliestFundInception)
+      : allStressScenarios;
     const stressData = E.computeStressScenarios(funds, benchObj, eligibleStressScenarios);
     const stressMetricKey = TRANSIENT.stressMetric === 'maxDrawdown' ? 'maxDrawdown' : 'cumReturn';
     const stressCat = TRANSIENT.stressCategory || 'ALL';
@@ -2941,8 +3183,9 @@
               <button type="button" class="p-btn ${stressSort === 'oldest' ? 'active' : ''}" data-stress-sort="oldest">Oldest</button>
             </div>
             <div class="dl-group">
+              <button type="button" class="btn-dl" id="btnAddCustomStress" title="Add a custom historical stress window (saved locally)">+ Custom Scenario</button>
               <button type="button" class="btn-dl" data-dl-png="chartStress" data-dl-title="Stress Scenarios (${stressMetricKey === 'maxDrawdown' ? 'Max Drawdown' : 'Cumulative Return'})" title="Copy Stress Scenario chart to clipboard">COPY</button>
-              <button type="button" class="btn-dl" data-dl-csv="stressScenarios" title="Download Stress Scenarios CSV">CSV</button>
+              <button type="button" class="btn-dl" data-dl-csv="stressScenarios" title="Copy Stress Scenarios table to clipboard (Shift+Click for CSV)">CSV</button>
             </div>
           </div>
         </div>
@@ -2976,6 +3219,7 @@
                       <div class="stress-name-cell">
                         <span class="stress-ev-name">${esc(r.name)}</span>
                         <span class="stress-cat-pill cat-${r.category.toLowerCase()}">${esc(r.category)}</span>
+                        ${r.isCustom ? `<span style="font-size:10px;padding:1px 5px;border-radius:4px;background:rgba(37,99,235,0.1);color:#1d4ed8;font-weight:600">Custom</span><button type="button" data-del-custom-stress="${esc(r.id)}" title="Remove custom scenario" style="border:none;background:none;color:var(--muted);cursor:pointer;font-size:13px;line-height:1;padding:0 2px">×</button>` : ''}
                       </div>
                     </td>
                     <td class="mono-sm" style="color:var(--muted);white-space:nowrap">${esc(r.start)} ~ ${esc(r.end)}</td>
@@ -2992,12 +3236,12 @@
               }).join('')}
               <tr class="stress-summary-row">
                 <td class="col-sticky-left"><b>Average Across Covered Events</b></td>
-                <td class="mono-sm" style="color:var(--muted)">All ${E.STRESS_SCENARIOS.length} scenarios</td>
+                <td class="mono-sm" style="color:var(--muted)">All ${eligibleStressScenarios.length} scenarios</td>
                 <td class="num-cell" style="color:var(--muted)">—</td>
                 ${funds.map(f => {
                   const s = stressData.summaryByFund[f.id];
                   const v = s ? (stressMetricKey === 'maxDrawdown' ? s.avgMaxDrawdown : s.avgReturn) : null;
-                  return `<td class="num-cell" title="Covered ${s ? s.count : 0}/${E.STRESS_SCENARIOS.length} events"><b>${v !== null && Number.isFinite(v) ? C.fmtPct(v, 1) : '—'}</b> <span style="font-size:10px;color:var(--muted)">(${s ? s.count : 0})</span></td>`;
+                  return `<td class="num-cell" title="Covered ${s ? s.count : 0}/${eligibleStressScenarios.length} events"><b>${v !== null && Number.isFinite(v) ? C.fmtPct(v, 1) : '—'}</b> <span style="font-size:10px;color:var(--muted)">(${s ? s.count : 0})</span></td>`;
                 }).join('')}
                 ${benchObj && benchObj.seriesType !== 'annual_rate' && benchObj.seriesType !== 'return' ? (() => {
                   const bs = stressData.benchSummary;
@@ -3973,6 +4217,16 @@
         renderAll();
       });
     });
+    const btnAddStress = document.getElementById('btnAddCustomStress');
+    if (btnAddStress) {
+      btnAddStress.addEventListener('click', openCustomStressModal);
+    }
+    document.querySelectorAll('[data-del-custom-stress]').forEach(btn => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        deleteCustomStressScenario(btn.getAttribute('data-del-custom-stress'));
+      });
+    });
 
     document.querySelectorAll('[data-dl-png]').forEach(btn => {
       const cid = btn.getAttribute('data-dl-png');
@@ -4582,7 +4836,11 @@
         }
       } catch (_) {}
     }
-    await hydrateDefaultUcitsFromFtBeforeInit();
+    loadCustomStressScenariosFromStorage();
+    await Promise.allSettled([
+      loadExternalStressScenarios(),
+      hydrateDefaultUcitsFromFtBeforeInit()
+    ]);
     renderAll();
     backfillMissingBbgTickers();
   }
